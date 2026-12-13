@@ -206,7 +206,7 @@ struct Player::Impl {
             }
             // ---- separated parts ----
             StemSet loaded;
-            if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk.");
+            if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk: " + j.stemCache);
             const StemSet& set = j.packSet ? *j.packSet : loaded;
             for (int k : j.stemIdx) if (k < 0 || (size_t)k >= set.pcm.size()) return expFail("A selected part does not exist in this song.");
             const size_t silentLen = (size_t)2 * set.frames;
@@ -304,6 +304,7 @@ struct Player::Impl {
             if (!e) return stemFail("No song is loaded.");
             const std::string model = stemModelPath();
             const std::string cachePath = model.empty() ? "" : stemCacheFile(model);
+            if (!cachePath.empty()) StemSet::adoptTmp(cachePath);
             StemSet set;
             const long wantFrames = (long)std::llround(e->durationSeconds() * kEngineRate);
             bool got = !cachePath.empty() && set.load(cachePath) && std::labs(set.frames - wantFrames) < 4 * kEngineRate / 10;
@@ -338,7 +339,8 @@ struct Player::Impl {
                 }
                 bcpath::makeDir(cacheDir);
                 const std::string tmp = cachePath + ".tmp";
-                if (set.save(tmp)) std::rename(tmp.c_str(), cachePath.c_str());
+                // the move must understand non-ASCII names (std::rename does not on Windows): the cache name holds the song name
+                if (set.save(tmp)) StemSet::commit(tmp, cachePath);
             }
             if (stemCancel.load() || songGen.load() != gen || engine.load() != e) { stemState = (int)StemState::None; return; }
             stemProg = 0.96f;
@@ -586,7 +588,9 @@ bool Player::stemsAvailable() const { return state() == PlayerState::Ready && !i
 bool Player::stemsCached() const {
     if (state() != PlayerState::Ready) return false;
     const std::string m = impl_->stemModelPath();
-    return !m.empty() && fileSize(impl_->stemCacheFile(m)) > 0;
+    if (m.empty()) return false;
+    StemSet::adoptTmp(impl_->stemCacheFile(m));
+    return fileSize(impl_->stemCacheFile(m)) > 0;
 }
 bool Player::stemsStart() {
     auto& m = *impl_;
@@ -636,7 +640,7 @@ bool Player::exportStart(const ExportRequest& r) {
         j.useStems = true; j.stemIdx = r.stems;
         for (size_t k = 0; k < r.stems.size(); ++k) j.stemGain.push_back(k < r.stemGains.size() ? std::max(0.f, std::min(1.5f, r.stemGains[k])) : 1.0f);
         if (m.isPack) { j.packSet = m.packSet; if (!j.packSet) return false; }
-        else j.stemCache = m.stemCacheFile(m.stemModelPath());
+        else { j.stemCache = m.stemCacheFile(m.stemModelPath()); StemSet::adoptTmp(j.stemCache); }
     }
     if (m.isPack) {
         j.packMix = m.packMix; if (!j.packSet) j.packSet = m.packSet;

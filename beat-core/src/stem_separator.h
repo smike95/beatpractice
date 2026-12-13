@@ -19,6 +19,11 @@ struct StemSet {
     std::vector<std::vector<int16_t>> pcm;   // per track, planar: left channel (frames) then right channel (frames)
     bool save(const std::string& path) const;
     bool load(const std::string& path);
+    // Cache files are written to "<path>.tmp" and then moved to <path>. Both use UTF-8 paths that may hold non-ASCII
+    // characters (a song name) on Windows. commit() replaces an existing file; returns false when the move failed.
+    static bool commit(const std::string& tmpPath, const std::string& path);
+    // Recovers a cache that was fully written to "<path>.tmp" but never moved (older versions could not move it on Windows).
+    static void adoptTmp(const std::string& path);
 };
 
 std::vector<std::string> defaultSourceNames(int count);
