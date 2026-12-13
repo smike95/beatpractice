@@ -483,20 +483,27 @@ export function usePlayer() {
     setLoopChoice(null);
     setMessage("");
     const gen = openGen.current;
+    let opened = false;
     try {
-      // the core may still be finishing the previous file: ask again for a while instead of reporting a failure at once
-      let ok = false;
-      for (let attempt = 0; attempt < 12 && !ok; attempt++) {
+      // The core refuses a new file while it still decodes / analyses the previous one (that can take minutes), so keep
+      // asking for as long as it is busy; only real refusals count as attempts.
+      let attempt = 0;
+      while (!opened && attempt < 12) {
         if (openGen.current !== gen) return;          // another track was chosen: that call takes over
-        ok = await core.openFile(item.path);
-        if (!ok) await sleep(300);
+        opened = await core.openFile(item.path);
+        if (opened) break;
+        const s = await core.snapshot().catch(() => null);
+        if (!(s && (s.state === BC.DECODING || s.state === BC.ANALYZING))) attempt++;
+        await sleep(300);
       }
-      if (!ok && openGen.current === gen) setMessage("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.");
+      if (!opened && openGen.current === gen) setMessage("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.");
     } catch (e) {
       if (openGen.current === gen) setMessage(String(e));
     } finally {
       if (openGen.current === gen) {
-        freshFrom.current = pollSeq.current + 1;       // only requests started from now on describe this track
+        // Snapshots become trustworthy only once the core has really accepted THIS file. If it did not, whatever the core
+        // reports still belongs to the previous track, and must never be applied to this one (its tempo, length, meter).
+        if (opened) freshFrom.current = pollSeq.current + 1;
         opening.current = false;
       }
     }
