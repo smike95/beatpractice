@@ -3,6 +3,7 @@
 #include "stem_separator.h"
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 namespace beatcore {
 
@@ -34,6 +35,22 @@ bool StemSet::load(const std::string& path) {
     std::fclose(f);
     if (!ok) { names.clear(); pcm.clear(); return false; }
     sampleRate = (int)sr; frames = (long)fr; return true;
+}
+
+bool StemSet::commit(const std::string& tmpPath, const std::string& path) {
+    // std::rename() takes the ANSI code page on Windows and fails for names with Cyrillic letters: use std::filesystem
+    std::error_code ec;
+    std::filesystem::rename(bcpath::make(tmpPath), bcpath::make(path), ec);
+    if (!ec) return true;
+    std::filesystem::remove(bcpath::make(path), ec);
+    ec.clear();
+    std::filesystem::rename(bcpath::make(tmpPath), bcpath::make(path), ec);
+    return !ec;
+}
+void StemSet::adoptTmp(const std::string& path) {
+    if (bcpath::fileSize(path) > 0) return;
+    const std::string tmp = path + ".tmp";
+    if (bcpath::fileSize(tmp) > 0) commit(tmp, path);   // load() checks the whole content, a cut file is simply not used
 }
 
 } // namespace beatcore

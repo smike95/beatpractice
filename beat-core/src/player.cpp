@@ -192,8 +192,8 @@ struct Player::Impl {
     void runExport(const ExpJob& j) {
         try {
             expProg = 0.01f;
-            // ---- the song itself (no separated parts) ----
-            if (!j.useStems) {
+            // the song itself: the original mix of the file (or of the pack), rendered with the same engine
+            auto exportOriginal = [&]() {
                 std::vector<float> stereo = j.packSet || j.packMix
                     ? packMainFloat(j.packSet.get(), j.packMix.get(), j.packSet ? j.packSet->frames : (long)(j.packMix->size() / 2))
                     : decodeAudioFile(j.songPath, 2, kEngineRate);
@@ -202,15 +202,19 @@ struct Player::Impl {
                 auto e = makeExportEngine(j, std::move(stereo), {}, {}, j.metronome, j.countInBars, false, j.vol);
                 if (expCancel.load()) { expState = 0; return; }
                 if (!renderToWav(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
-                expProg = 1.f; expState = 2; return;
-            }
+                expProg = 1.f; expState = 2;
+            };
+            // ---- the song itself (no separated parts) ----
+            if (!j.useStems) { exportOriginal(); return; }
             // ---- separated parts ----
             StemSet loaded;
-            if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk.");
+            if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk: " + j.stemCache);
             const StemSet& set = j.packSet ? *j.packSet : loaded;
             for (int k : j.stemIdx) if (k < 0 || (size_t)k >= set.pcm.size()) return expFail("A selected part does not exist in this song.");
             const size_t silentLen = (size_t)2 * set.frames;
             if (!j.separate) {                                       // all selected parts mixed into ONE file, at their levels
+                // every part at its own level is the song: give the original, not a re-assembled copy of it (1.5.33)
+                if (!j.packSet && stemsAreWholeMix(j.stemIdx, j.stemGain, set.pcm.size())) { exportOriginal(); return; }
                 std::vector<std::vector<float>> tracks; std::vector<float> gains;
                 for (size_t n = 0; n < j.stemIdx.size(); ++n) {
                     tracks.push_back(stemToFloat(set, (size_t)j.stemIdx[n]));
@@ -304,6 +308,7 @@ struct Player::Impl {
             if (!e) return stemFail("No song is loaded.");
             const std::string model = stemModelPath();
             const std::string cachePath = model.empty() ? "" : stemCacheFile(model);
+            if (!cachePath.empty()) StemSet::adoptTmp(cachePath);
             StemSet set;
             const long wantFrames = (long)std::llround(e->durationSeconds() * kEngineRate);
             bool got = !cachePath.empty() && set.load(cachePath) && std::labs(set.frames - wantFrames) < 4 * kEngineRate / 10;
@@ -338,7 +343,8 @@ struct Player::Impl {
                 }
                 bcpath::makeDir(cacheDir);
                 const std::string tmp = cachePath + ".tmp";
-                if (set.save(tmp)) std::rename(tmp.c_str(), cachePath.c_str());
+                // the move must understand non-ASCII names (std::rename does not on Windows): the cache name holds the song name
+                if (set.save(tmp)) StemSet::commit(tmp, cachePath);
             }
             if (stemCancel.load() || songGen.load() != gen || engine.load() != e) { stemState = (int)StemState::None; return; }
             stemProg = 0.96f;
@@ -586,7 +592,9 @@ bool Player::stemsAvailable() const { return state() == PlayerState::Ready && !i
 bool Player::stemsCached() const {
     if (state() != PlayerState::Ready) return false;
     const std::string m = impl_->stemModelPath();
-    return !m.empty() && fileSize(impl_->stemCacheFile(m)) > 0;
+    if (m.empty()) return false;
+    StemSet::adoptTmp(impl_->stemCacheFile(m));
+    return fileSize(impl_->stemCacheFile(m)) > 0;
 }
 bool Player::stemsStart() {
     auto& m = *impl_;
@@ -636,7 +644,7 @@ bool Player::exportStart(const ExportRequest& r) {
         j.useStems = true; j.stemIdx = r.stems;
         for (size_t k = 0; k < r.stems.size(); ++k) j.stemGain.push_back(k < r.stemGains.size() ? std::max(0.f, std::min(1.5f, r.stemGains[k])) : 1.0f);
         if (m.isPack) { j.packSet = m.packSet; if (!j.packSet) return false; }
-        else j.stemCache = m.stemCacheFile(m.stemModelPath());
+        else { j.stemCache = m.stemCacheFile(m.stemModelPath()); StemSet::adoptTmp(j.stemCache); }
     }
     if (m.isPack) {
         j.packMix = m.packMix; if (!j.packSet) j.packSet = m.packSet;
