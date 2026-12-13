@@ -49,4 +49,19 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+
+// True when "all selected parts mixed into one file" is just the song itself: every part of the song is selected exactly once and
+// none is turned up or down. The parts are only an approximation of the song (the separation leaves errors), so in that case the
+// original mix must be exported, not the parts added up again.
+inline bool stemsAreWholeMix(const std::vector<int>& idx, const std::vector<float>& gains, size_t partCount) {
+    if (partCount == 0 || idx.size() != partCount || gains.size() != idx.size()) return false;
+    std::vector<char> seen(partCount, 0);
+    for (size_t n = 0; n < idx.size(); ++n) {
+        if (idx[n] < 0 || (size_t)idx[n] >= partCount || seen[(size_t)idx[n]]) return false;
+        seen[(size_t)idx[n]] = 1;
+        if (gains[n] < 0.9999f || gains[n] > 1.0001f) return false;
+    }
+    return true;
+}
+
 } // namespace beatcore

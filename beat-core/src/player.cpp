@@ -192,8 +192,8 @@ struct Player::Impl {
     void runExport(const ExpJob& j) {
         try {
             expProg = 0.01f;
-            // ---- the song itself (no separated parts) ----
-            if (!j.useStems) {
+            // the song itself: the original mix of the file (or of the pack), rendered with the same engine
+            auto exportOriginal = [&]() {
                 std::vector<float> stereo = j.packSet || j.packMix
                     ? packMainFloat(j.packSet.get(), j.packMix.get(), j.packSet ? j.packSet->frames : (long)(j.packMix->size() / 2))
                     : decodeAudioFile(j.songPath, 2, kEngineRate);
@@ -202,8 +202,10 @@ struct Player::Impl {
                 auto e = makeExportEngine(j, std::move(stereo), {}, {}, j.metronome, j.countInBars, false, j.vol);
                 if (expCancel.load()) { expState = 0; return; }
                 if (!renderToWav(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
-                expProg = 1.f; expState = 2; return;
-            }
+                expProg = 1.f; expState = 2;
+            };
+            // ---- the song itself (no separated parts) ----
+            if (!j.useStems) { exportOriginal(); return; }
             // ---- separated parts ----
             StemSet loaded;
             if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk: " + j.stemCache);
@@ -211,6 +213,8 @@ struct Player::Impl {
             for (int k : j.stemIdx) if (k < 0 || (size_t)k >= set.pcm.size()) return expFail("A selected part does not exist in this song.");
             const size_t silentLen = (size_t)2 * set.frames;
             if (!j.separate) {                                       // all selected parts mixed into ONE file, at their levels
+                // every part at its own level is the song: give the original, not a re-assembled copy of it (1.5.33)
+                if (!j.packSet && stemsAreWholeMix(j.stemIdx, j.stemGain, set.pcm.size())) { exportOriginal(); return; }
                 std::vector<std::vector<float>> tracks; std::vector<float> gains;
                 for (size_t n = 0; n < j.stemIdx.size(); ++n) {
                     tracks.push_back(stemToFloat(set, (size_t)j.stemIdx[n]));

@@ -36,6 +36,15 @@ int main() {
     StemSet::adoptTmp(path);   // nothing to do: must not harm
     StemSet c; check(c.load(path), "adoptTmp leaves a good cache alone");
 
+    // all parts at their own level = the song itself (the original is exported); anything else is a real mix of parts
+    check(stemsAreWholeMix({0, 1, 2}, {1.f, 1.f, 1.f}, 3), "all 3 parts at 100% are the whole song");
+    check(stemsAreWholeMix({2, 0, 1}, {1.f, 1.f, 1.f}, 3), "the order of the parts does not matter");
+    check(!stemsAreWholeMix({0, 2}, {1.f, 1.f}, 3), "a part switched off is not the whole song");
+    check(!stemsAreWholeMix({0, 1, 2}, {1.f, 0.8f, 1.f}, 3), "a part turned down is not the whole song");
+    check(!stemsAreWholeMix({0, 1, 2}, {1.f, 1.f, 1.5f}, 3), "a part turned up is not the whole song");
+    check(!stemsAreWholeMix({0, 0, 1}, {1.f, 1.f, 1.f}, 3), "a part twice is not the whole song");
+    check(!stemsAreWholeMix({}, {}, 0), "no parts at all is not the whole song");
+
     fs::remove_all(bcpath::make(dir));
     std::printf(fails ? "\nFAILURES: %d\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;
