@@ -133,6 +133,9 @@ export const core = {
     try { return JSON.parse(await invoke<string>("core_pack_info")) as PackInfo; } catch { return { isPack: false }; }
   },
   packSave: (o: PackOptions) => invoke<boolean>("core_pack_save", { options: o }),
+  libraryTempDir: () => invoke<string>("library_temp_dir"),
+  libraryWrite: (files: string[], manifest: string, out: string, tempDir: string | null) => invoke<void>("library_write", { files, manifest, out, tempDir }),
+  libraryRead: (path: string) => invoke<{ manifest: string; files: string[] }>("library_read", { path }),
   exportStatus: () => invoke<ExportStatus>("core_export_status"),
   exportCancel: () => invoke<void>("core_export_cancel"),
   stemsStart: () => invoke<boolean>("core_stems_start"),
@@ -141,6 +144,7 @@ export const core = {
   setStemGain: (index: number, gain: number) => invoke<void>("core_set_stem_gain", { index, gain }),
   setMeterMode: (mode: number) => invoke<boolean>("core_set_meter_mode", { mode }),
   setClickSound: (id: number) => invoke<void>("core_set_click_sound", { id }),
+  setClickSubdivision: (mode: number) => invoke<void>("core_set_click_subdivision", { mode }),
   songData: () => invoke<SongData>("core_song_data"),
   play: () => invoke<void>("core_play"),
   pause: () => invoke<void>("core_pause"),

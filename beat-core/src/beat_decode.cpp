@@ -63,6 +63,13 @@ double globalPeriod(const std::vector<float>& beatLogit, const AnalyzerConfig& c
 
 // Local beat period (seconds) for every frame: the autocorrelation is measured in a sliding window and the
 // result follows the previous window, so a tempo change is tracked instead of being forced to the global tempo.
+// is r = new period / previous period (almost) one of the simple rhythmic ratios, other than 1?
+bool simpleRhythmRatio(double r, double tol) {
+    static const double k[] = {2.0, 1.5, 4.0 / 3.0, 0.75, 2.0 / 3.0, 0.5, 3.0, 1.0 / 3.0};
+    for (double v : k) if (std::fabs(std::log(r / v)) < tol) return true;
+    return false;
+}
+
 struct LocalTempo { std::vector<double> period; std::vector<char> weak; };
 
 // Local beat period (seconds) for every frame: the autocorrelation is measured in a sliding window and the
@@ -86,6 +93,7 @@ LocalTempo localPeriods(const std::vector<float>& beatLogit, double globalP, con
     // pass 1: for every window its strength (the normalized autocorrelation peak: 1 = perfectly periodic) and its clear peaks (periods in frames)
     std::vector<double> centers, strength;
     std::vector<std::vector<double>> cands;
+    std::vector<std::vector<double>> acs; std::vector<double> bests;   // the autocorrelation of every window (to see whether the old tempo is still there)
     for (int c0 = W / 2; ; c0 += H) {
         int c = std::min(c0, n - W / 2);
         const int a = c - W / 2, b = c + W / 2;
@@ -104,7 +112,7 @@ LocalTempo localPeriods(const std::vector<float>& beatLogit, double globalP, con
             if (lag > lagLo && lag < lagHi) { double d = ac[lag-1] - 2 * ac[lag] + ac[lag+1]; if (d < 0) l += 0.5 * (ac[lag-1] - ac[lag+1]) / d; }
             pk.push_back(l);
         }
-        centers.push_back(c); strength.push_back(e0 > 0 ? best / e0 : 0.0); cands.push_back(std::move(pk));   // normalized: does not depend on how many beats fit in the window
+        centers.push_back(c); strength.push_back(e0 > 0 ? best / e0 : 0.0); cands.push_back(std::move(pk)); acs.push_back(ac); bests.push_back(best);   // normalized: does not depend on how many beats fit in the window
         if (c >= n - W / 2) break;
     }
     const size_t nw = centers.size();
@@ -127,6 +135,12 @@ LocalTempo localPeriods(const std::vector<float>& beatLogit, double globalP, con
         double pick = -1, bestDist = 1e9;
         for (double l : cands[i]) { double d = std::fabs(std::log(l / prev)); if (d < bestDist) { bestDist = d; pick = l; } }
         if (pick < 0) pick = prev;
+        if (cfg.localFoldRatios && simpleRhythmRatio(pick / prev, cfg.localFoldTolerance) && bests[i] > 0) {
+            // is the tempo before still in this window (weaker, but there)? Then the new rhythm is a pattern against the same beat, not a new tempo
+            double old = 0; const int lo = std::max(lagLo, (int)std::floor(prev * 0.96)), hi = std::min(lagHi, (int)std::ceil(prev * 1.04));
+            for (int l = lo; l <= hi; ++l) old = std::max(old, acs[i][l]);
+            if (old >= cfg.localFoldKeepShare * bests[i]) pick = prev;
+        }
         prev = pick; pers[i] = pick / kFrameRate;
     }
     // unreliable windows take the nearest reliable window's tempo
@@ -214,7 +228,8 @@ std::vector<int> thinBeats(const std::vector<int>& frames, const std::vector<flo
 struct BarState { int a, b, p; };   // a = previous bar length, b = current bar length, p = position in current bar
 
 // most likely bar structure: alternating bar lengths (4,3,4,3) are cheap, isolated changes are expensive
-std::vector<std::pair<int,int>> barStructure(const std::vector<int>& frames, const std::vector<float>& downLogit,
+struct BarResult { std::vector<std::pair<int,int>> seq; double score = 0; };   // score = log-likelihood of the best structure
+BarResult barStructure(const std::vector<int>& frames, const std::vector<float>& downLogit,
                                              const AnalyzerConfig& cfg, const std::vector<char>& weak) {
     const int nB = (int)frames.size(), nF = (int)downLogit.size();
     std::vector<double> ld(nB), lnd(nB);
@@ -259,12 +274,18 @@ std::vector<std::pair<int,int>> barStructure(const std::vector<int>& frames, con
         }
     }
     int cur = 0; for (int i = 1; i < ns; ++i) if (V[nB-1][i] > V[nB-1][cur]) cur = i;
+    const int endState = cur;
     std::vector<int> seq{cur};
     for (int t = nB - 1; t > 0; --t) { cur = bp[t][cur]; seq.push_back(cur); }
     std::reverse(seq.begin(), seq.end());
-    std::vector<std::pair<int,int>> out;
-    for (int i : seq) out.push_back({S[i].b, S[i].p});
+    BarResult out; out.score = V[nB-1][endState];
+    for (int i : seq) out.seq.push_back({S[i].b, S[i].p});
     return out;
+}
+
+double tempoPrior(double bpm, const AnalyzerConfig& cfg) {
+    const double z = std::log(std::max(1.0, bpm) / cfg.tempoPriorCenterBpm) / cfg.tempoPriorSigma;
+    return -0.5 * z * z;
 }
 
 } // namespace
@@ -276,11 +297,28 @@ BeatMap decodeBeatMap(const Activations& a, const AnalyzerConfig& cfg) {
     const LocalTempo lt = localPeriods(a.beat, m.periodSec, cfg);
     std::vector<int> fr = beatChain(a.beat, lt, cfg);
     if (fr.size() < 8) return m;
-    if (cfg.tempoDivide == 2) { fr = thinBeats(fr, a.downbeat); m.periodSec *= 2.0; if (fr.size() < 8) return m; }
-    auto st = barStructure(fr, a.downbeat, cfg, lt.weak);
+    BarResult st;
+    if (cfg.tempoDivide == 2) {
+        fr = thinBeats(fr, a.downbeat); m.periodSec *= 2.0; if (fr.size() < 8) return m;
+        st = barStructure(fr, a.downbeat, cfg, lt.weak);
+    } else {
+        st = barStructure(fr, a.downbeat, cfg, lt.weak);
+        // automatic octave check: is this grid twice as fast as the music? Compare it with the same grid keeping every second beat.
+        const double span = (fr.back() - fr.front()) / kFrameRate;
+        const double bpm0 = span > 0 ? 60.0 * (fr.size() - 1) / span : 0.0;
+        if (cfg.tempoDivide == 0 && fr.size() >= 16 && bpm0 >= cfg.autoHalveMinBpm) {
+            std::vector<int> fh = thinBeats(fr, a.downbeat);
+            if (fh.size() >= 8) {
+                BarResult sh = barStructure(fh, a.downbeat, cfg, lt.weak);
+                if (sh.score + cfg.tempoPriorWeight * tempoPrior(bpm0 / 2, cfg) > st.score + cfg.tempoPriorWeight * tempoPrior(bpm0, cfg)) {
+                    fr = std::move(fh); st = std::move(sh); m.periodSec *= 2.0;
+                }
+            }
+        }
+    }
     for (size_t i = 0; i < fr.size(); ++i) {
         m.beats.push_back(fr[i] / kFrameRate);
-        m.barLength.push_back(st[i].first); m.posInBar.push_back(st[i].second);
+        m.barLength.push_back(st.seq[i].first); m.posInBar.push_back(st.seq[i].second);
     }
     // metronome range: from the first bar that opens a run of equal strong bars, to the last strong bar
     std::vector<int> starts;

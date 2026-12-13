@@ -1,31 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { canShareSaved, pickSavePath, shareSaved } from "../platform";
-import { Download } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, FileAudio, RotateCcw } from "lucide-react";
 import { core, type ExportStatus } from "../core";
-import { LoopSlot, loopLabel } from "../types";
+import { LoopSlot, barsText, loopLabel } from "../types";
 import { NAMES } from "./StemsPanel";
 import { NumberStepper } from "./NumberStepper";
-import { Modal, ModalHeader } from "./ui/Modal";
+import { ExportShell } from "./ui/ExportShell";
 import { btn } from "./ui/styles";
+import { Segmented } from "./ui/Segmented";
 
 type Lang = "uk" | "en";
 
-/** One line of the dialog: the title, what is set now, and a button to change it (the controls fold open under it). */
-function Section(props: { title: string; summary: string; open: boolean; disabled: boolean; lang: Lang; onToggle: () => void; children: React.ReactNode; id: string }) {
-  const { title, summary, open, disabled, lang, onToggle, children, id } = props;
+/**
+ * One line of the dialog: the title, what is set now (in words), and a button to change it; the controls fold open under it.
+ * The whole header is clickable and has a chevron (it is visible that the line opens); a "Changed" mark shows what differs from the player.
+ */
+function Section(props: { title: string; summary: string; open: boolean; disabled: boolean; changed?: boolean; hint?: string; lang: Lang; onToggle: () => void; children: React.ReactNode; id: string }) {
+  const { title, summary, open, disabled, changed, hint, lang, onToggle, children, id } = props;
+  const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <div className="rounded-xl border track-edit-section p-3 space-y-2.5" id={id}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-bold uppercase tracking-wide track-edit-label">{title}</div>
-          <div className="text-sm break-words">{summary}</div>
-        </div>
+        <button type="button" disabled={disabled} aria-expanded={open} onClick={onToggle} className="flex min-w-0 flex-1 items-start gap-2 text-left cursor-pointer disabled:cursor-default">
+          <Chevron aria-hidden className="icon-sm mt-0.5 track-edit-label" />
+          <span className="min-w-0">
+            <span className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide track-edit-label">{title}</span>
+              {changed && <span className="rounded-full bg-accent/15 px-2 py-px text-[11px] font-bold text-accent-text">{lang === "en" ? "Changed" : "Змінено"}</span>}
+            </span>
+            <span className="block text-sm break-words">{summary}</span>
+          </span>
+        </button>
         <button type="button" disabled={disabled} aria-expanded={open} onClick={onToggle}
           className={btn.compact}>
           {open ? (lang === "en" ? "Done" : "Готово") : (lang === "en" ? "Change" : "Змінити")}
         </button>
       </div>
-      {open && <div className="space-y-2.5 pt-1">{children}</div>}
+      {open && <div className="space-y-2.5 pt-1">{hint && <p className="track-edit-label text-xs">{hint}</p>}{children}</div>}
     </div>
   );
 }
@@ -46,8 +57,9 @@ export function ExportDialog(props: {
   loops: LoopSlot[];     // the saved loops
   activeLoop: number | null;
   onClose: () => void;
+  onBack?: () => void;   // back to the first step (the choice of what to export)
 }) {
-  const { lang, displayName, originalBpm, currentBpm, stemNames, stemMuted, stemGains, metronomeOn, accentOn, quiet, countInBars, loops, activeLoop, onClose } = props;
+  const { lang, displayName, originalBpm, currentBpm, stemNames, stemMuted, stemGains, metronomeOn, accentOn, quiet, countInBars, loops, activeLoop, onClose, onBack } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
 
   // everything starts as it is in the player right now
@@ -56,8 +68,8 @@ export function ExportDialog(props: {
   const [withClick, setWithClick] = useState(metronomeOn);
   const [accent, setAccent] = useState(accentOn);
   const [quietOn, setQuietOn] = useState(quiet.enabled);
-  const [withCountIn, setWithCountIn] = useState(countInBars > 0);
-  const [ciBars, setCiBars] = useState(countInBars > 0 ? Math.min(2, countInBars) : 1);
+  const [ciBars, setCiBars] = useState(Math.min(2, countInBars));   // the count-in: 0 = off, 1 or 2 bars
+  const withCountIn = ciBars > 0;
   const [separate, setSeparate] = useState(false);
   const [clickTarget, setClickTarget] = useState(-1);               // separate files: -1 = own file, else the part that gets the clicks
   const [picked, setPicked] = useState<boolean[]>(() => stemNames.map((_, i) => !stemMuted[i]));
@@ -70,6 +82,8 @@ export function ExportDialog(props: {
   const [outPath, setOutPath] = useState("");
   const [err, setErr] = useState("");
   const timer = useRef<number | null>(null);
+  // what the player has now: the starting point of every setting here (to show what was changed, and to go back to it)
+  const initial = useRef({ bpm: Math.round(currentBpm * 10) / 10, range: activeLoop !== null && loops[activeLoop] ? activeLoop : -1, click: metronomeOn, accent: accentOn, quiet: quiet.enabled, ci: Math.min(2, countInBars) }).current;
 
   const running = st?.state === 1;
   const done = st?.state === 2;
@@ -109,18 +123,38 @@ export function ExportDialog(props: {
     ? `${bpm.toFixed(1)} BPM · ${L("оригінал", "original")} ${originalBpm.toFixed(1)} BPM (${Math.round((bpm / originalBpm) * 100)}%)`
     : `${bpm.toFixed(1)} BPM`;
   const clickSummary = !withClick ? L("Без метронома", "No metronome") : [
-    L("Клік у файлі", "Clicks included"),
+    L("Метроном у файлі", "Metronome included"),
     accent ? L("з акцентом", "accented") : L("без акценту", "no accent"),
     quietOn ? L(`тихі такти ${quiet.clickBars}+${quiet.quietBars}`, `quiet bars ${quiet.clickBars}+${quiet.quietBars}`) : null,
-    withCountIn ? L(`відлік ${ciBars} ${ciBars === 1 ? "такт" : "такти"}`, `count-in ${ciBars} bar${ciBars === 1 ? "" : "s"}`) : null,
-    separate && hasStems ? (clickTargetValid ? L(`у доріжці «${nm(stemNames[clickTarget])}»`, `in “${nm(stemNames[clickTarget])}”`) : L("окремим файлом", "as a separate file")) : null,
+    withCountIn ? L(`відлік ${barsText(ciBars, "uk")}`, `count-in ${barsText(ciBars, "en")}`) : null,
   ].filter(Boolean).join(" · ");
   const partsSummary = !hasStems ? L("Трек не розділено на партії", "The track is not split into parts") : [
     chosen.map((i) => nm(stemNames[i])).join(", ") || L("нічого не вибрано", "nothing chosen"),
     separate ? L("кожна окремим файлом", "each as a separate file") : L("одним файлом", "one file"),
-  ].join(" · ");
+    separate && withClick ? (clickTargetValid ? L(`метроном у партії «${nm(stemNames[clickTarget])}»`, `metronome in “${nm(stemNames[clickTarget])}”`) : L("метроном окремим файлом", "metronome as a separate file")) : null,
+  ].filter(Boolean).join(" · ");
   const rangeSummary = range < 0 ? L("Весь трек", "The whole track")
     : `${L("Тільки цикл", "Only the loop")} «${loopLabel(loopSlot, range, lang)}» (${mmss(loopSlot!.start)} – ${mmss(loopSlot!.end)})`;
+
+  const tempoChanged = Math.abs(bpm - initial.bpm) > 0.05;
+  const clickChanged = withClick !== initial.click || (withClick && (accent !== initial.accent || quietOn !== initial.quiet || ciBars !== initial.ci));
+  const partsChanged = hasStems && (separate || stemNames.some((_, i) => picked[i] === !!stemMuted[i]));
+  const rangeChanged = range !== initial.range;
+  const anyChanged = tempoChanged || clickChanged || partsChanged || rangeChanged;
+  const resetAll = () => {
+    setBpm(initial.bpm); setRange(initial.range); setWithClick(initial.click); setAccent(initial.accent); setQuietOn(initial.quiet); setCiBars(initial.ci);
+    setSeparate(false); setClickTarget(-1); setPicked(stemNames.map((_, i) => !stemMuted[i]));
+  };
+  // the result in one sentence, before the person saves anything
+  const fileWord = separate && hasStems ? L(`${fileCount_()} файлів WAV`, `${fileCount_()} WAV files`) : L("1 файл WAV", "1 WAV file");
+  function fileCount_() { return chosen.length + (withClick && !clickTargetValid ? 1 : 0); }
+  const resultLine = [
+    fileWord,
+    range < 0 ? L("весь трек", "whole track") : L("тільки цикл", "loop only"),
+    `${bpm.toFixed(1)} BPM`,
+    withClick ? L("з метрономом", "with metronome") : L("без метронома", "no metronome"),
+    hasStems ? (separate ? L("партії окремо", "parts separate") : L(`партій у міксі: ${chosen.length} з ${stemNames.length}`, `parts in the mix: ${chosen.length} of ${stemNames.length}`)) : null,
+  ].filter(Boolean).join(" · ");
 
   const cleanName = displayName.replace(/[\\/:*?"<>|]+/g, " ").trim() || "track";
   const tags = [`${Math.round(bpm)} BPM`];
@@ -156,7 +190,7 @@ export function ExportDialog(props: {
         clickIntoStem: clickTargetValid ? clickTarget : -1,
       });
       setFileCount(hasStems && separate ? chosen.length + (withClick && !clickTargetValid ? 1 : 0) : 1);
-      if (!ok) { setErr(L("Не вдалося почати експорт (уже триває інший або трек не готовий).", "Could not start the export (another one is running or the track is not ready).")); return; }
+      if (!ok) { setErr(L("Не вдалося почати експорт: триває інший експорт або трек ще не готовий.", "Could not start the export: another export is running or the track is not ready yet.")); return; }
       startPolling();
     } catch (e) { setErr(String(e)); }
   };
@@ -171,25 +205,45 @@ export function ExportDialog(props: {
 
   if (done) {
     return (
-      <Modal id="export-dialog" width="lg" onClose={onClose}>
-          <p className="text-base font-bold text-emerald-600">{L("Трек успішно експортовано", "The track was exported successfully")}</p>
-          {canShareSaved && <button id="btn-export-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.wav$/i, ""))}>{L("Зберегти на пристрій / надіслати", "Save to the device / send")}</button>}
-          <p className="text-sm break-all">{fileCount > 1 ? L(`Збережено файлів: ${fileCount}. Назва початку`, `Files saved: ${fileCount}. Name starts with`) : L("Файл збережено", "Saved to")}: {fileCount > 1 ? outPath.replace(/\.wav$/i, "") + " - …" : outPath}</p>
-          <div className="flex justify-end">
-            <button id="btn-export-close" className={btn.primary} onClick={onClose}>{L("Закрити", "Close")}</button>
-          </div>
-      </Modal>
+      <ExportShell id="export-dialog" title={L("Експорт треку", "Export track")} onClose={onClose} closeLabel={L("Закрити", "Close")}
+        footer={<button id="btn-export-close" className={btn.primary} onClick={onClose}>{L("Закрити", "Close")}</button>}>
+        <p className="text-base font-bold text-emerald-600">{L("Трек успішно експортовано", "The track was exported successfully")}</p>
+        {canShareSaved && <button id="btn-export-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.wav$/i, ""))}>{L("Зберегти або надіслати", "Save or send")}</button>}
+        <p className="text-sm break-all">{fileCount > 1 ? L(`Збережено файлів: ${fileCount}. Назви починаються з:`, `Files saved: ${fileCount}. Names start with:`) : L("Файл збережено", "Saved to")}: {fileCount > 1 ? outPath.replace(/\.wav$/i, "") + " - …" : outPath}</p>
+      </ExportShell>
     );
   }
 
   return (
-    <Modal id="export-dialog" width="lg" onClose={close} closeOnEscape={false}>
-        <ModalHeader title={L("Експорт треку", "Export track")} onClose={close} closeLabel={L("Закрити", "Close")} />
-
+    <ExportShell id="export-dialog" title={L("Експорт треку", "Export track")} onClose={close} closeLabel={L("Закрити", "Close")} closeOnEscape={false}
+      onBack={running ? undefined : onBack} backLabel={L("Назад", "Back")}
+      footer={running ? (
+        <button className={btn.neutral} onClick={cancel}>{L("Скасувати експорт", "Cancel export")}</button>
+      ) : (
+        <button id="btn-export-start" disabled={noParts || running} className={btn.primary} onClick={begin}>
+          <Download className="icon-sm" />{separate && hasStems ? L("Зберегти файли WAV…", "Save WAV files…") : L("Зберегти як WAV…", "Save as WAV…")}
+        </button>
+      )}>
         <p className="track-edit-label text-sm truncate" title={displayName}>{displayName}</p>
-        <p className="track-edit-label text-xs">{L("Трек експортується так, як налаштовано зараз. Біля кожного пункту його можна змінити.", "The track is exported as it is set up now. Each item can be changed.")}</p>
+        <p className="track-edit-label text-xs">{L("Трек збережеться таким, яким він звучить зараз. Щоб щось змінити, натисніть «Змінити» біля потрібного рядка.", "The track will be saved as it sounds now. To change something, press “Change” next to the line.")}</p>
 
-        <Section id="export-sec-tempo" lang={lang} disabled={running} open={openSec === "tempo"} onToggle={() => toggle("tempo")}
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-accent/40 bg-accent/10 p-3" id="export-result" role="status" aria-live="polite">
+          <div className="flex min-w-0 items-start gap-2">
+            <FileAudio aria-hidden className="icon-sm mt-0.5 text-accent-text" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold uppercase tracking-wide track-edit-label">{L("Буде створено", "You will get")}</div>
+              <div className="text-sm font-semibold break-words">{noParts ? L("Нічого: позначте хоча б одну партію", "Nothing: tick at least one part") : resultLine}</div>
+            </div>
+          </div>
+          {anyChanged && !running && (
+            <button type="button" id="btn-export-reset" className={btn.compact} onClick={resetAll} title={L("Повернути налаштування плеєра", "Back to the player's settings")}>
+              <RotateCcw className="icon-sm" />{L("Як у плеєрі", "As in player")}
+            </button>
+          )}
+        </div>
+
+        <Section id="export-sec-tempo" lang={lang} disabled={running} open={openSec === "tempo"} onToggle={() => toggle("tempo")} changed={tempoChanged}
+          hint={L("Файл буде швидшим або повільнішим за оригінал. Для вправи зручно зменшити темп.", "The file will be faster or slower than the original. Lowering the tempo is handy for practice.")}
           title={L("Темп", "Tempo")} summary={tempoSummary}>
           <div className="flex flex-wrap items-center gap-2">
             <NumberStepper id="export-bpm" value={bpm} min={originalBpm > 0 ? Math.max(20, Math.round(originalBpm * 25) / 100) : 20} max={originalBpm > 0 ? Math.round(originalBpm * 200) / 100 : 400} step={1} decimals={1} suffix="BPM"
@@ -199,43 +253,28 @@ export function ExportDialog(props: {
           </div>
         </Section>
 
-        <Section id="export-sec-metronome" lang={lang} disabled={running} open={openSec === "metronome"} onToggle={() => toggle("metronome")}
+        <Section id="export-sec-metronome" lang={lang} disabled={running} open={openSec === "metronome"} onToggle={() => toggle("metronome")} changed={clickChanged}
+          hint={L("Метроном записується просто у файл, щоб він звучав і в звичайному плеєрі.", "The metronome is recorded into the file, so it also sounds in an ordinary player.")}
           title={L("Метроном", "Metronome")} summary={clickSummary}>
-          <label className={row}><input type="checkbox" className={chk} checked={withClick} disabled={running} onChange={(e) => setWithClick(e.target.checked)} /><span className="text-sm">{L("Додати клік метронома", "Add the metronome clicks")}</span></label>
+          <label className={row}><input type="checkbox" className={chk} checked={withClick} disabled={running} onChange={(e) => setWithClick(e.target.checked)} /><span className="text-sm">{L("Додати звук метронома", "Add the metronome sound")}</span></label>
           {withClick && (
             <div className="pl-8 space-y-2.5">
               <label className={row}><input type="checkbox" className={chk} checked={accent} disabled={running} onChange={(e) => setAccent(e.target.checked)} /><span className="text-sm">{L("Акцент на першій долі такту", "Accent on the first beat of the bar")}</span></label>
               <label className={row}><input type="checkbox" className={chk} checked={quietOn} disabled={running} onChange={(e) => setQuietOn(e.target.checked)} />
-                <span className="text-sm">{L(`Тихі такти (${quiet.clickBars} з кліком, ${quiet.quietBars} без)`, `Quiet bars (${quiet.clickBars} with clicks, ${quiet.quietBars} silent)`)}</span></label>
-              {quietOn && <p className="track-edit-label text-xs pl-8">{L("Кількість тактів задається у вкладці «Тренування».", "The number of bars is set in the “Training” tab.")}</p>}
+                <span className="text-sm">{L(`Тихі такти (${quiet.clickBars} з метрономом, ${quiet.quietBars} без)`, `Quiet bars (${quiet.clickBars} with clicks, ${quiet.quietBars} silent)`)}</span></label>
+              {quietOn && <p className="track-edit-label text-xs pl-8">{L("Кількість тактів задається в блоці «Тихі такти».", "The number of bars is set in the “Quiet bars” block.")}</p>}
               <div className="flex flex-wrap items-center gap-3">
-                <label className={row}><input id="export-countin" type="checkbox" className={chk} checked={withCountIn} disabled={running} onChange={(e) => setWithCountIn(e.target.checked)} /><span className="text-sm">{L("Відлік перед початком", "Count-in before the start")}</span></label>
-                {withCountIn && [1, 2].map((n) => (
-                  <button key={n} type="button" disabled={running} onClick={() => setCiBars(n)}
-                    className={btn.chip(ciBars === n)}>
-                    {n} {L(n === 1 ? "такт" : "такти", n === 1 ? "bar" : "bars")}
-                  </button>
-                ))}
+                <span className="text-sm">{L("Відлік", "Count-in")}</span>
+                <Segmented id="export-countin" ariaLabel={L("Відлік", "Count-in")} value={ciBars} onChange={setCiBars} disabled={running}
+                  options={[{ value: 0, label: L("Вимк", "Off") }, { value: 1, label: L("1 такт", "1 bar") }, { value: 2, label: L("2 такти", "2 bars") }]} />
               </div>
-              {separate && hasStems && (
-                <div className="space-y-1.5" role="radiogroup" aria-label={L("Куди покласти клік", "Where to put the clicks")}>
-                  <label className={row}><input type="radio" name="export-click-target" className={chk} checked={!clickTargetValid} disabled={running} onChange={() => setClickTarget(-1)} /><span className="text-sm">{L("Клік окремим файлом", "Clicks as a separate file")}</span></label>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className={row}><input type="radio" name="export-click-target" className={chk} checked={clickTargetValid} disabled={running || chosen.length === 0} onChange={() => setClickTarget(clickTargetValid ? clickTarget : chosen[0])} /><span className="text-sm">{L("Клік у доріжку:", "Clicks into the part:")}</span></label>
-                    <select aria-label={L("Доріжка для кліку", "Part for the clicks")} disabled={running || !clickTargetValid} value={clickTargetValid ? clickTarget : (chosen[0] ?? 0)} onChange={(e) => setClickTarget(parseInt(e.target.value, 10))}
-                      className="track-edit-btn !w-auto px-2 py-1 text-xs rounded-lg border">
-                      {chosen.map((i) => <option key={i} value={i}>{nm(stemNames[i])}</option>)}
-                    </select>
-                  </div>
-                </div>
-              )}
-              {separate && hasStems && ciOn && <p className="track-edit-label text-xs">{L("Відлік у файлах, де немає кліку, — тиша тієї ж довжини, тож усі файли збігаються за часом.", "In files without the clicks the count-in is silence of the same length, so all files line up.")}</p>}
             </div>
           )}
         </Section>
 
         {hasStems ? (
-          <Section id="export-sec-parts" lang={lang} disabled={running} open={openSec === "parts"} onToggle={() => toggle("parts")}
+          <Section id="export-sec-parts" lang={lang} disabled={running} open={openSec === "parts"} onToggle={() => toggle("parts")} changed={partsChanged}
+            hint={L("Позначте партії, які мають бути у файлі. Зніміть позначку з тієї, яку хочете зіграти самі.", "Tick the parts that should be in the file. Untick the one you want to play yourself.")}
             title={L("Партії", "Parts")} summary={partsSummary}>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5">
               {stemNames.map((n, i) => (
@@ -249,10 +288,24 @@ export function ExportDialog(props: {
               <label className={row}><input type="radio" name="export-parts-mode" className={chk} checked={!separate} disabled={running} onChange={() => setSeparate(false)} /><span className="text-sm">{L("Одним треком (змішати позначені)", "As one track (mix the ticked parts)")}</span></label>
               <label className={row}><input type="radio" name="export-parts-mode" className={chk} checked={separate} disabled={running} onChange={() => setSeparate(true)} /><span className="text-sm">{L("Зберегти як окремі файли", "Save as separate files")}</span></label>
             </div>
+            {separate && withClick && (
+              <div className="space-y-1.5" role="radiogroup" aria-label={L("Метроном", "Metronome")}>
+                <div className="text-xs font-semibold track-edit-label">{L("Метроном:", "Metronome:")}</div>
+                <label className={row}><input type="radio" name="export-click-target" className={chk} checked={!clickTargetValid} disabled={running} onChange={() => setClickTarget(-1)} /><span className="text-sm">{L("Окремим файлом", "As a separate file")}</span></label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className={row}><input type="radio" name="export-click-target" className={chk} checked={clickTargetValid} disabled={running || chosen.length === 0} onChange={() => setClickTarget(clickTargetValid ? -1 : (chosen[0] ?? -1))} /><span className="text-sm">{L("У партію:", "Into the part:")}</span></label>
+                  <select aria-label={L("Партія з метрономом", "Part with the metronome")} disabled={running || !clickTargetValid} value={clickTargetValid ? clickTarget : (chosen[0] ?? 0)} onChange={(e) => setClickTarget(parseInt(e.target.value, 10))}
+                    className="track-edit-btn !w-auto px-2 py-1 text-xs rounded-lg border">
+                    {chosen.map((i) => <option key={i} value={i}>{nm(stemNames[i])}</option>)}
+                  </select>
+                </div>
+                {ciOn && <p className="track-edit-label text-xs">{L("У файлах без метронома відлік замінено тишею тієї самої довжини, тому всі файли збігаються за часом.", "In files without the metronome the count-in is replaced by silence of the same length, so all files line up.")}</p>}
+              </div>
+            )}
             <p className="track-edit-label text-xs">
               {separate
-                ? L("Партії зберігаються з оригінальною гучністю (без регуляторів мікшера), однакової довжини, щоб їх можна було зібрати в іншій програмі.", "Parts are saved at their original level (mixer faders are not applied) and with equal length, so they can be put together in another program.")
-                : L("Позначені партії змішуються з рівнями з мікшера.", "The ticked parts are mixed at the mixer levels.")}
+                ? L("Партії зберігаються без урахування гучності в мікшері, усі однакової довжини: їх можна зібрати в іншій програмі.", "Parts are saved without the mixer levels, all of the same length, so they can be put together in another program.")
+                : L("Позначені партії змішуються в один файл з тією гучністю, яку встановлено в мікшері.", "The ticked parts are mixed into one file at the levels set in the mixer.")}
             </p>
           </Section>
         ) : (
@@ -262,8 +315,9 @@ export function ExportDialog(props: {
           </div>
         )}
 
-        <Section id="export-sec-range" lang={lang} disabled={running || loops.length === 0} open={openSec === "range"} onToggle={() => toggle("range")}
-          title={L("Цикл", "Loop")} summary={loops.length === 0 ? `${rangeSummary} (${L("циклів немає", "no loops")})` : rangeSummary}>
+        <Section id="export-sec-range" lang={lang} disabled={running || loops.length === 0} open={openSec === "range"} onToggle={() => toggle("range")} changed={rangeChanged}
+          hint={L("Можна зберегти весь трек або тільки один із ваших циклів.", "You can save the whole track or only one of your loops.")}
+          title={L("Цикл", "Loop")} summary={loops.length === 0 ? `${rangeSummary}. ${L("Щоб зберегти лише фрагмент, створіть цикл на хвилі.", "To save only a part, create a loop on the waveform.")}` : rangeSummary}>
           <div className="space-y-1.5" role="radiogroup" aria-label={L("Що експортувати", "What to export")}>
             <label className={row}><input type="radio" name="export-range" className={chk} checked={range < 0} disabled={running} onChange={() => setRange(-1)} /><span className="text-sm">{L("Весь трек", "The whole track")}</span></label>
             {loops.map((s, i) => (
@@ -275,24 +329,11 @@ export function ExportDialog(props: {
 
         {running && (
           <div className="space-y-1.5">
-            <div className="h-3 rounded-full overflow-hidden track-edit-cover"><div className="h-full bg-sky-600 transition-all" style={{ width: `${pct}%` }} /></div>
-            <div className="track-edit-label text-xs">{L("Експорт", "Exporting")}: {pct}%</div>
+            <div className="h-3 rounded-full overflow-hidden track-edit-cover"><div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
+            <div className="track-edit-label text-xs">{L("Зберігаємо", "Saving")}: {pct}%. {L("Не закривайте вікно, поки файл не буде готовий.", "Keep this window open until the file is ready.")}</div>
           </div>
         )}
         {(err || st?.state === 3) && <p className="text-sm text-rose-500 break-words">{err || st?.error}</p>}
-
-        <div className="flex justify-end gap-2 pt-1">
-          {running ? (
-            <button className={btn.neutral} onClick={cancel}>{L("Скасувати експорт", "Cancel export")}</button>
-          ) : (
-            <>
-              <button className={btn.neutral} onClick={close}>{L("Закрити", "Close")}</button>
-              <button id="btn-export-start" disabled={noParts || running} className={btn.primary} onClick={begin}>
-                <Download className="w-6 h-6" />{separate && hasStems ? L("Зберегти файли WAV…", "Save WAV files…") : L("Зберегти як WAV…", "Save as WAV…")}
-              </button>
-            </>
-          )}
-        </div>
-    </Modal>
+    </ExportShell>
   );
 }

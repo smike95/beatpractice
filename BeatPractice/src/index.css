@@ -1,9 +1,30 @@
+/* ==========================================================================
+   The font of the whole interface: Jura (SIL Open Font License 1.1, free for commercial use), a variable font, weights 300 to 700, bundled with the app so
+   every system looks the same. Four files, each for its own range of signs (the browser loads only the ones the text needs); Jura has no italic.
+   Weights above 700 (font-black) use 700; font-synthesis is off (see below), so nothing is faked.
+   The system fonts after it in the lists (body, tailwind.config.js) only fill the signs Jura does not have. The license text is in assets/fonts/jura/OFL.txt
+   and in the third-party notices of the About dialog.
+   ========================================================================== */
+@font-face { font-family: "Jura"; font-weight: 300 700; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-latin-wght-normal.woff2") format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Jura"; font-weight: 300 700; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "Jura"; font-weight: 300 700; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-cyrillic-wght-normal.woff2") format("woff2"); unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116; }
+@font-face { font-family: "Jura"; font-weight: 300 700; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-cyrillic-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F; }
+
+/* Jura's own figures have different widths ("1" is much narrower than "0") and the font has no tabular option, so the time, the tempo and the bar numbers would
+   shake while they change. "Jura Tabular" is Jura with only the digits 0-9 re-spaced to one width each (a modified copy under the same license, the shapes are
+   unchanged; the weights 300 to 700). It stands first in every font list and, by its unicode-range, takes only the digits. */
+@font-face { font-family: "Jura Tabular"; font-weight: 300; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-tabular-300.woff2") format("woff2"); unicode-range: U+0030-0039; }
+@font-face { font-family: "Jura Tabular"; font-weight: 400; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-tabular-400.woff2") format("woff2"); unicode-range: U+0030-0039; }
+@font-face { font-family: "Jura Tabular"; font-weight: 500; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-tabular-500.woff2") format("woff2"); unicode-range: U+0030-0039; }
+@font-face { font-family: "Jura Tabular"; font-weight: 600; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-tabular-600.woff2") format("woff2"); unicode-range: U+0030-0039; }
+@font-face { font-family: "Jura Tabular"; font-weight: 700; font-style: normal; font-display: block; src: url("./assets/fonts/jura/jura-tabular-700.woff2") format("woff2"); unicode-range: U+0030-0039; }
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* the default text size is the small one: the interface has exactly three sizes (15, 19 and 28 px) */
-body { font-size: 15px; line-height: 1.35; }
+/* the default text size is the small one: the interface has exactly three sizes (13, 15 and 26 pt: Subheadline-to-Large-Title steps of the macOS HIG scale) */
+body { font-size: 15px; line-height: 1.3; }
 
 /* Hide browser spinner arrows on number inputs */
 input[type="number"]::-webkit-inner-spin-button,
@@ -20,535 +41,71 @@ input[type="number"] {
    DESIGN SYSTEM COLOR PALETTES
    ========================================================================== */
 
-/* Dark Palette (Default Studio Mode) */
+/* THE NEUTRALS: one value per role and theme (rgb triplets, so opacity works: bg-canvas/40). tailwind.config.js names the roles. */
+/* Dark */
 :root,
 html.dark {
   color-scheme: dark;
-  --bg-canvas: #0a0d14;
-  --bg-surface: #111726;
-  --bg-surface-elevated: #161f32;
-  --bg-recessed: #080b11;
-  --border-subtle: #1e293b;
-  --border-strong: #334155;
-  --text-primary: #f8fafc;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
-  --brand-primary: #8b5cf6;
-  --brand-hover: #7c3aed;
-  --brand-subtle: rgba(139, 92, 246, 0.15);
-  --brand-border: rgba(139, 92, 246, 0.35);
-  --brand-text: #c4b5fd;
-  --color-play: #10b981;
-  --color-play-hover: #059669;
+  --c-canvas: 28 28 30;
+  --c-surface: 44 44 46;
+  --c-control: 58 58 60;
+  --c-control-hover: 72 72 74;
+  --c-control-active: 99 99 102;
+  --c-line: 58 58 60;
+  --c-outline: 72 72 74;
+  --c-track: 72 72 74;            /* the empty part of a slider */
+  --c-ink: 229 229 234;
+  --c-ink-2: 209 209 214;
+  --c-ink-3: 174 174 178;
+  --c-ink-4: 142 142 147;
+  /* ACCENT: the only place where the accent exists (rgb triplets, so alpha works). The default is purple in both themes;
+     the interface (utils/accent.ts) can replace these four with another Apple system colour. */
+  --accent: 237 122 254;          /* the default: purple (same as the "purple" of utils/accent.ts) */
+  --accent-hover: 240 155 252;
+  --accent-text: 237 122 254;
+  --accent-on: 29 29 31;
+  --color-play: #30d158;
+  --color-play-hover: #28b84c;
   --color-pause: #fbbf24;
   --color-pause-hover: #f59e0b;
   --color-accent-beat: #f43f5e;
-  --color-loop: #a78bfa;
-  --color-loop-subtle: rgba(167, 139, 250, 0.20);
+  --color-loop: rgb(var(--accent-text));
+  --color-loop-subtle: rgb(var(--accent) / 0.20);
 }
 
-/* Light Palette (Daylight High-Contrast Mode) */
+/* Light */
 html.light {
   color-scheme: light;
-  --bg-canvas: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-surface-elevated: #ffffff;
-  --bg-recessed: #f1f5f9;
-  --border-subtle: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #94a3b8;
-  --brand-primary: #0284c7;
-  --brand-hover: #0369a1;
-  --brand-subtle: rgba(2, 132, 199, 0.08);
-  --brand-border: rgba(2, 132, 199, 0.25);
-  --brand-text: #0284c7;
-  --color-play: #059669;
-  --color-play-hover: #047857;
+  --c-canvas: 245 245 247;
+  --c-surface: 255 255 255;
+  --c-control: 236 236 236;
+  --c-control-hover: 224 224 229;
+  --c-control-active: 199 199 204;
+  --c-line: 224 224 229;
+  --c-outline: 142 142 147;       /* clearly visible outlines (3:1 on white) */
+  --c-track: 199 199 204;
+  --c-ink: 29 29 31;
+  --c-ink-2: 44 44 46;
+  --c-ink-3: 110 110 115;
+  --c-ink-4: 142 142 147;
+  --accent: 164 10 183;           /* the default: purple (same as the "purple" of utils/accent.ts) */
+  --accent-hover: 143 9 159;
+  --accent-text: 164 10 183;
+  --accent-on: 255 255 255;
+  --color-play: #248a3d;
+  --color-play-hover: #1d7233;
   --color-pause: #f59e0b;
   --color-pause-hover: #d97706;
   --color-accent-beat: #e11d48;
-  --color-loop: #0284c7;
-  --color-loop-subtle: rgba(2, 132, 199, 0.12);
+  --color-loop: rgb(var(--accent));
+  --color-loop-subtle: rgb(var(--accent) / 0.12);
 }
 
-/* ==========================================================================
-   LIGHT THEME SEMANTIC OVERRIDES
-   ========================================================================== */
+body { background-color: rgb(var(--c-canvas)); color: rgb(var(--c-ink)); }
+/* native radios, checkboxes and progress bars follow the accent too */
+:root { accent-color: rgb(var(--accent)); }
 
-/* 1. Canvas & Structural Surfaces */
-html.light body,
-html.light .min-h-screen.bg-slate-950,
-html.light div.bg-slate-950 {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
-}
-
-html.light header,
-html.light header.bg-slate-900\/90,
-html.light .bg-slate-900\/90,
-html.light .bg-slate-900\/80,
-html.light .bg-slate-900\/50,
-html.light .bg-slate-900,
-html.light aside,
-html.light #master-transport-bar,
-html.light #tempo-control-card,
-html.light #time-signature-card,
-html.light #stem-separator-card,
-html.light #waveform-timeline-container {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-
-/* 2. Recessed Inset Surfaces & Control Bars */
-html.light #quick-tempo-control-bar,
-html.light #quick-metronome-control-bar,
-html.light #quick-metronome-visual-beats,
-html.light #dual-volume-mixer,
-html.light #measure-nav-combined-bar,
-html.light #zoom-control-bar,
-html.light #footer-hotkeys-block,
-html.light #minimap-viewport-slider,
-html.light .bg-slate-950\/80,
-html.light .bg-slate-950\/60,
-html.light .bg-slate-950\/70 {
-  background-color: #f8fafc !important;
-}
-
-/* Visual Metronome Beats in Light Mode */
-html.light #quick-metronome-visual-beats .beat-inactive {
-  background-color: #f1f5f9 !important;
-  color: #64748b !important;
-  border-color: #e2e8f0 !important;
-}
-
-html.light #mobile-metronome-stripe {
-  background-color: #f1f5f9 !important;
-  border-color: #e2e8f0 !important;
-}
-
-html.light #mobile-metronome-stripe .bg-slate-700\/60,
-html.light #mobile-metronome-stripe .bg-slate-800 {
-  background-color: #cbd5e1 !important;
-}
-
-html.light .beat-non-accent-active,
-html.light #quick-metronome-visual-beats .beat-non-accent-active,
-html.light #mobile-metronome-stripe .beat-non-accent-active {
-  background-color: #0284c7 !important;
-  color: #ffffff !important;
-  box-shadow: 0 0 8px rgba(2, 132, 199, 0.7) !important;
-}
-
-/* 3. Hairlines & Dividers */
-html.light .border-slate-800,
-html.light .border-slate-800\/80,
-html.light .border-slate-800\/90,
-html.light .border-slate-800\/60,
-html.light .border-slate-700,
-html.light .border-slate-700\/80,
-html.light .border-slate-900 {
-  border-color: #e2e8f0 !important;
-}
-
-html.light #quick-metronome-control-bar .divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #e2e8f0 !important;
-}
-
-/* 4. Typography Hierarchy */
-html.light .text-slate-100,
-html.light .text-slate-200 {
-  color: #0f172a !important;
-}
-html.light .text-slate-300 {
-  color: #1e293b !important;
-}
-html.light .text-slate-400,
-html.light .text-slate-500 {
-  color: #64748b !important;
-}
-
-/* 5. Interactive Buttons & Segmented Controls in Light Mode */
-html.light .bg-slate-800,
-html.light .bg-slate-900:not(#master-transport-bar):not(header) {
-  background-color: #f1f5f9 !important;
-}
-html.light .hover\:bg-slate-800:hover,
-html.light .hover\:bg-slate-700:hover,
-html.light .hover\:bg-slate-900:hover {
-  background-color: #e2e8f0 !important;
-}
-
-/* Stepper & Action Buttons */
-html.light #btn-quick-tempo-minus-5,
-html.light #btn-quick-tempo-minus-1,
-html.light #btn-quick-tempo-plus-1,
-html.light #btn-quick-tempo-plus-5,
-html.light #btn-tempo-minus-5,
-html.light #btn-tempo-minus-1,
-html.light #btn-tempo-plus-1,
-html.light #btn-tempo-plus-5,
-html.light #btn-zoom-out,
-html.light #btn-zoom-in,
-html.light #btn-zoom-reset,
-html.light #btn-seek-prev-bar,
-html.light #btn-seek-next-bar,
-html.light button[id^="btn-loop-"] {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-}
-
-html.light #btn-quick-tempo-minus-5:hover,
-html.light #btn-quick-tempo-minus-1:hover,
-html.light #btn-quick-tempo-plus-1:hover,
-html.light #btn-quick-tempo-plus-5:hover,
-html.light #btn-tempo-minus-5:hover,
-html.light #btn-tempo-minus-1:hover,
-html.light #btn-tempo-plus-1:hover,
-html.light #btn-tempo-plus-5:hover,
-html.light #btn-zoom-out:hover,
-html.light #btn-zoom-in:hover,
-html.light #btn-zoom-reset:hover,
-html.light #btn-seek-prev-bar:hover,
-html.light #btn-seek-next-bar:hover,
-html.light button[id^="btn-loop-"]:hover {
-  background-color: #f1f5f9 !important;
-  border-color: #94a3b8 !important;
-}
-
-/* Active Zoom Presets in Light Mode */
-html.light button[id^="btn-zoom-"]:not(.bg-violet-600) {
-  background-color: #ffffff !important;
-  color: #334155 !important;
-  border-color: #cbd5e1 !important;
-}
-
-/* Primary Playback Buttons in Light Mode */
-html.light #btn-play-pause.bg-emerald-600,
-html.light #mobile-dock-btn-play-pause.bg-emerald-600 {
-  background-color: #059669 !important;
-  color: #ffffff !important;
-}
-html.light #btn-play-pause.bg-emerald-600:hover,
-html.light #mobile-dock-btn-play-pause.bg-emerald-600:hover {
-  background-color: #047857 !important;
-}
-
-html.light #btn-play-pause.bg-amber-400,
-html.light #mobile-dock-btn-play-pause.bg-amber-400 {
-  background-color: #f59e0b !important;
-  color: #0a0d14 !important;
-  border-color: #d97706 !important;
-}
-html.light #btn-play-pause.bg-amber-400:hover,
-html.light #mobile-dock-btn-play-pause.bg-amber-400:hover {
-  background-color: #d97706 !important;
-  color: #0a0d14 !important;
-}
-
-/* Tempo Reset in Light Mode */
-html.light #btn-quick-tempo-reset:not(:disabled) {
-  background-color: #0284c7 !important;
-  color: #ffffff !important;
-  border-color: #0369a1 !important;
-}
-html.light #btn-quick-tempo-reset:disabled {
-  background-color: #e2e8f0 !important;
-  color: #94a3b8 !important;
-  border-color: #cbd5e1 !important;
-}
-
-/* Header Toggles in Light Mode */
-html.light #header-theme-toggle,
-html.light #header-lang-toggle {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-}
-html.light #header-theme-toggle:hover,
-html.light #header-lang-toggle:hover {
-  background-color: #e2e8f0 !important;
-  border-color: #94a3b8 !important;
-}
-html.light #header-lang-toggle svg,
-html.light #language-switcher-control svg {
-  color: #334155 !important;
-}
-
-/* Inputs, Selects & Badges in Light Mode */
-html.light input[type="text"],
-html.light input[type="number"],
-html.light select {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-}
-html.light kbd {
-  background-color: #f1f5f9 !important;
-  color: #334155 !important;
-  border-color: #cbd5e1 !important;
-}
-
-/* Loop Point A and Point B in Light Mode */
-html.light span[class*="bg-violet-950"],
-html.light span[class*="bg-sky-950"] {
-  background-color: #f0f9ff !important;
-  color: #0284c7 !important;
-  border-color: #bae6fd !important;
-}
-html.light button[id="btn-set-loop-a-bar"],
-html.light button[id="btn-set-loop-b-bar"] {
-  background-color: #0284c7 !important;
-  color: #ffffff !important;
-}
-html.light button[id="btn-set-loop-a-bar"]:hover,
-html.light button[id="btn-set-loop-b-bar"]:hover {
-  background-color: #0369a1 !important;
-}
-
-/* Stem Separator Presets in Light Mode */
-html.light button[id^="btn-stem-"]:not(.stem-selected) {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-html.light button[id^="btn-stem-"]:not(.stem-selected):hover {
-  background-color: #f8fafc !important;
-  border-color: #cbd5e1 !important;
-}
-html.light button[id^="btn-stem-"]:not(.stem-selected) h3 {
-  color: #0f172a !important;
-}
-html.light button[id^="btn-stem-"]:not(.stem-selected) p {
-  color: #475569 !important;
-}
-
-/* Selected Stem Preset in Light Mode */
-html.light button[id^="btn-stem-"].stem-selected {
-  background-color: #f0f9ff !important;
-  border-color: #0284c7 !important;
-  box-shadow: 0 4px 12px rgba(2, 132, 199, 0.15) !important;
-}
-html.light button[id^="btn-stem-"].stem-selected h3 {
-  color: #0369a1 !important;
-}
-html.light button[id^="btn-stem-"].stem-selected p {
-  color: #0f172a !important;
-}
-
-/* Stem Mixer Channels in Light Mode */
-html.light #stem-separator-card div[class*="bg-slate-900"] {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-html.light #stem-separator-card div[class*="bg-slate-950"] {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-}
-
-/* Dual Volume Mixer in Light Mode (Both channels guaranteed crisp dark/black text) */
-html.light #dual-volume-mixer {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-html.light #dual-volume-mixer .mixer-channel-box,
-html.light #dual-volume-mixer div[class*="bg-slate-950"] {
-  background-color: #f8fafc !important;
-  border-color: #cbd5e1 !important;
-}
-html.light #dual-volume-mixer span,
-html.light #dual-volume-mixer button,
-html.light #dual-volume-mixer .mixer-label,
-html.light #dual-volume-mixer .mixer-value,
-html.light #dual-volume-mixer .text-slate-200,
-html.light #dual-volume-mixer .text-slate-300 {
-  color: #0f172a !important;
-}
-html.light #dual-volume-mixer .text-rose-500 {
-  color: #e11d48 !important;
-}
-html.light #dual-volume-mixer .mixer-icon,
-html.light #dual-volume-mixer svg {
-  color: #334155 !important;
-}
-
-/* Mobile Bottom Dock & Playlist Drawer in Light Mode */
-html.light #mobile-bottom-dock {
-  background-color: rgba(255, 255, 255, 0.96) !important;
-  border-color: #e2e8f0 !important;
-  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08) !important;
-}
-html.light #mobile-playlist-drawer {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-}
-html.light #mobile-header-playlist-btn {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
-}
-html.light #mobile-header-playlist-btn svg,
-html.light #playlist-panel svg.lucide-list-music {
-  color: #334155 !important;
-}
-
-/* Measure Marker Ruler in Light Mode */
-html.light #waveform-timeline-container .h-7.bg-slate-900\/95 {
-  background-color: #f8fafc !important;
-  border-color: #e2e8f0 !important;
-}
-html.light #waveform-timeline-container .h-7 button {
-  border-color: #e2e8f0 !important;
-  color: #64748b !important;
-}
-html.light #waveform-timeline-container .h-7 button:hover {
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
-}
-html.light #waveform-timeline-container .h-7 button[class*="bg-rose-500"] {
-  background-color: #ffe4e6 !important;
-  border-color: #f43f5e !important;
-  color: #e11d48 !important;
-}
-html.light #waveform-timeline-container .h-7 button[class*="bg-violet-600"] {
-  background-color: #e0f2fe !important;
-  border-color: #0284c7 !important;
-  color: #0369a1 !important;
-}
-html.light .loop-badge-a,
-html.light .loop-badge-b {
-  background-color: #0284c7 !important;
-  color: #ffffff !important;
-}
-
-/* Universal Light Theme: Replace ALL Violet/Purple accents with Sky Blue */
-html.light .text-violet-400,
-html.light .text-violet-300,
-html.light .text-violet-200,
-html.light .text-indigo-400,
-html.light .text-indigo-300,
-html.light .text-purple-400,
-html.light .text-purple-300 {
-  color: #0284c7 !important;
-}
-
-html.light .bg-violet-600,
-html.light .bg-violet-500,
-html.light .bg-violet-400,
-html.light .bg-violet-300,
-html.light .bg-indigo-600,
-html.light .bg-indigo-500 {
-  background-color: #0284c7 !important;
-  color: #ffffff !important;
-}
-
-html.light .hover\:bg-violet-500:hover,
-html.light .hover\:bg-violet-600:hover {
-  background-color: #0369a1 !important;
-}
-
-html.light .border-violet-500,
-html.light .border-violet-600,
-html.light .border-violet-400,
-html.light .border-violet-800,
-html.light .border-violet-800\/70,
-html.light .border-violet-800\/60 {
-  border-color: #0284c7 !important;
-}
-
-html.light .bg-violet-950\/90,
-html.light .bg-violet-950\/80,
-html.light .bg-violet-950\/70,
-html.light .bg-violet-950\/40,
-html.light .bg-violet-950,
-html.light .bg-violet-900,
-html.light .bg-violet-600\/20,
-html.light .bg-violet-600\/15,
-html.light .bg-violet-500\/20 {
-  background-color: #f0f9ff !important;
-  color: #0284c7 !important;
-  border-color: #bae6fd !important;
-}
-
-html.light .ring-violet-400,
-html.light .ring-violet-500 {
-  --tw-ring-color: #0284c7 !important;
-}
-
-html.light .accent-violet-500 {
-  accent-color: #0284c7 !important;
-}
-
-html.light ::selection {
-  background-color: #0284c7 !important;
-  color: #ffffff !important;
-}
-
-/* 6. Specific Components Light Mode Polish (Tuner, Time Signature, Sections & Tempo Map) */
-/* Tuner note buttons in Reference Tuner */
-html.light button[title*="Hz"] {
-  border-color: #cbd5e1 !important;
-}
-html.light button[title*="Hz"]:not(.animate-pulse) {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-html.light button[title*="Hz"]:not(.animate-pulse):hover {
-  background-color: #f8fafc !important;
-  border-color: #94a3b8 !important;
-}
-html.light button[title*="Hz"].animate-pulse {
-  background-color: #0f172a !important;
-  border-color: #0f172a !important;
-  color: #ffffff !important;
-}
-
-/* Time signature selector card */
-html.light #time-signature-card button:not([class*="bg-slate-900"]) {
-  border-color: #cbd5e1 !important;
-}
-html.light #time-signature-card button:hover {
-  border-color: #94a3b8 !important;
-}
-html.light #time-signature-card button[class*="bg-slate-900"] {
-  background-color: #0f172a !important;
-  border-color: #0f172a !important;
-  color: #ffffff !important;
-}
-html.light #badge-current-timesig {
-  border-color: #cbd5e1 !important;
-  background-color: #f1f5f9 !important;
-  color: #0f172a !important;
-}
-
-/* Song Sections Ribbon in Timeline */
-html.light #waveform-timeline-container button[title*="BPM"] {
-  border-color: #cbd5e1 !important;
-}
-html.light #waveform-timeline-container button[title*="BPM"]:hover {
-  border-color: #94a3b8 !important;
-}
-html.light #waveform-timeline-container button[title*="BPM"][class*="bg-slate-900"] {
-  background-color: #0f172a !important;
-  border-color: #0f172a !important;
-  color: #ffffff !important;
-}
-
-/* Tempo Map Editor elements */
-html.light input[type="text"]:focus,
-html.light input[type="number"]:focus,
-html.light select:focus {
-  border-color: #94a3b8 !important;
-}
-
-/* Footer in Light Mode */
-html.light footer {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
-  color: #64748b !important;
-}
-
+::selection { background-color: rgb(var(--accent) / 0.35); }
 
 /* ==========================================================================
    ALL ICONS ARE 24 PX
@@ -556,73 +113,30 @@ html.light footer {
 svg.lucide { width: 24px !important; height: 24px !important; flex-shrink: 0; }
 
 /* ==========================================================================
-   TRACK EDIT DIALOG: explicit colours for both themes (contrast checked)
-   dark: text #f1f5f9 on #0f172a (~16:1); light: text #0f172a on #ffffff (~17:1)
+   TRACK EDIT DIALOG: the dialog's own classes, built from the same roles as everything else
    ========================================================================== */
-.track-edit-dialog { background: #1e293b; border-color: #475569; color: #f1f5f9; }
-.track-edit-field { background: #0f172a; border-color: #64748b; color: #f1f5f9; caret-color: #f1f5f9; }
-.track-edit-field:focus { border-color: #a78bfa; --tw-ring-color: rgba(167,139,250,.45); }
-.track-edit-label { color: #cbd5e1; }
-.track-edit-cover { background: #0f172a; border-color: #475569; color: #94a3b8; }
-.track-edit-btn { background: #334155; border-color: #64748b; color: #f1f5f9; }
-.track-edit-btn:hover { background: #475569; }
-.track-edit-section { border-color: #475569; }
-.track-edit-close { color: #cbd5e1; }
-.track-edit-close:hover { background: #334155; color: #fff; }
-html.light .track-edit-dialog { background: #ffffff; border-color: #94a3b8; color: #0f172a; }
-html.light .track-edit-field { background: #ffffff !important; border-color: #64748b !important; color: #0f172a !important; caret-color: #0f172a; }
-html.light .track-edit-field:focus { border-color: #0284c7 !important; --tw-ring-color: rgba(2,132,199,.35); }
-html.light .track-edit-label { color: #334155; }
-html.light .track-edit-cover { background: #f1f5f9; border-color: #94a3b8; color: #475569; }
-html.light .track-edit-btn { background: #e2e8f0 !important; border-color: #94a3b8 !important; color: #0f172a !important; }
-html.light .track-edit-btn:hover { background: #cbd5e1 !important; }
-html.light .track-edit-section { border-color: #94a3b8; }
-html.light .track-edit-close { color: #334155; }
-html.light .track-edit-close:hover { background: #e2e8f0; color: #0f172a; }
-
-
-/* ==========================================================================
-   ACCENT COLOUR: every "sky" element is violet in the dark theme and blue in the light theme
-   ========================================================================== */
-:root {
-  --sky-50: 245 243 255;
-  --sky-100: 237 233 254;
-  --sky-200: 221 214 254;
-  --sky-300: 196 181 253;
-  --sky-400: 167 139 250;
-  --sky-500: 139 92 246;
-  --sky-600: 124 58 237;
-  --sky-700: 109 40 217;
-  --sky-800: 91 33 182;
-  --sky-900: 76 29 149;
-  --sky-950: 46 16 101;
-}
-html.light {
-  --sky-50: 240 249 255;
-  --sky-100: 224 242 254;
-  --sky-200: 186 230 253;
-  --sky-300: 125 211 252;
-  --sky-400: 56 189 248;
-  --sky-500: 14 165 233;
-  --sky-600: 2 132 199;
-  --sky-700: 3 105 161;
-  --sky-800: 7 89 133;
-  --sky-900: 12 74 110;
-  --sky-950: 8 47 73;
-}
+.track-edit-dialog { background: rgb(var(--c-surface)); border-color: rgb(var(--c-outline)); color: rgb(var(--c-ink)); }
+.track-edit-field { background: rgb(var(--c-canvas)); border-color: rgb(var(--c-outline)); color: rgb(var(--c-ink)); caret-color: rgb(var(--c-ink)); }
+.track-edit-field:focus { border-color: rgb(var(--accent)); --tw-ring-color: rgb(var(--accent) / .35); }
+.track-edit-label { color: rgb(var(--c-ink-2)); }
+.track-edit-cover { background: rgb(var(--c-canvas)); border-color: rgb(var(--c-outline)); color: rgb(var(--c-ink-3)); }
+.track-edit-btn { background: rgb(var(--c-control)); border-color: rgb(var(--c-outline)); color: rgb(var(--c-ink)); }
+.track-edit-btn:hover { background: rgb(var(--c-control-hover)); }
+.track-edit-section { border-color: rgb(var(--c-line)); }
+.track-edit-close { color: rgb(var(--c-ink-2)); }
+.track-edit-close:hover { background: rgb(var(--c-control)); color: rgb(var(--c-ink)); }
 
 /* ==========================================================================
    SLIDERS (one style everywhere): coloured part to the left of the handle, neutral part to the right
    ========================================================================== */
 input[type="range"].bp-range {
-  --range-fill: #8b5cf6;
-  --range-rest: #475569;
+  --range-fill: rgb(var(--accent));
+  --range-rest: rgb(var(--c-track));
   -webkit-appearance: none;
   appearance: none;
   height: 24px;
   background: transparent;
 }
-html.light input[type="range"].bp-range { --range-fill: #0284c7; --range-rest: #cbd5e1; }
 input[type="range"].bp-range::-webkit-slider-runnable-track {
   height: 8px;
   border-radius: 9999px;
@@ -654,29 +168,11 @@ input[type="range"].bp-range::-moz-range-thumb {
 /* Android (and any phone with a notch): the app is drawn under the system bars; keep content clear of them. On the desktop the insets are 0. */
 #root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); box-sizing: border-box; }
 
-/* The active tab and the active cover placeholder. The light theme remaps the generic slate classes, so these have their own colours:
-   a strong blue with white text in the light theme, the usual dark chip in the dark theme. */
-.tab-active { background: #1e293b; color: #ffffff; border-color: #475569; }
-.cover-ph-active { background: #334155; color: #ffffff; }
-html.light .tab-active { background: #0369a1; color: #ffffff; border-color: #075985; box-shadow: 0 1px 3px rgba(3, 105, 161, 0.45); }
-html.light .cover-ph-active { background: #0369a1; color: #ffffff; }
-
-/* A button that has something to do right now (for example "reset to the original tempo" when the tempo was changed): clearly lit. */
-.btn-attn { background: #0369a1; color: #ffffff; border-color: #38bdf8; }
-.btn-attn:hover { background: #0284c7; }
-html.light .btn-attn { background: #0369a1; color: #ffffff; border-color: #075985; }
-
-/* Light theme: the outlines of buttons and fields are clearly visible (the general hairlines stay light). */
-html.light button.border-slate-700,
-html.light button.border-slate-800,
-html.light button.border-slate-700\/80,
-html.light input.border-slate-700,
-html.light select.border-slate-700,
-html.light input.border-slate-600,
-html.light button.border-slate-600,
-html.light .mixer-channel-box {
-  border-color: #94a3b8 !important;
-}
+/* The chosen tab / cover placeholder / segment and the "something to do now" button are the accent in BOTH themes. */
+.tab-active { background: rgb(var(--accent)); color: rgb(var(--accent-on)); border-color: rgb(var(--accent-hover)); box-shadow: 0 1px 3px rgb(var(--accent) / 0.45); }
+.cover-ph-active { background: rgb(var(--accent)); color: rgb(var(--accent-on)); }
+.btn-attn { background: rgb(var(--accent)); color: rgb(var(--accent-on)); border-color: rgb(var(--accent-hover)); }
+.btn-attn:hover { background: rgb(var(--accent-hover)); }
 
 /* Speed-up fields: one column in a narrow card, two when there is room (the card shares its row with the quiet bars). */
 .ramp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
@@ -690,7 +186,7 @@ html.light .mixer-channel-box {
 button, [role="switch"], [role="button"], a, input[type="range"], summary { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 
 :where(button, [role="switch"], a, input, select, textarea, summary):focus-visible {
-  outline: 2px solid rgb(var(--sky-500));
+  outline: 2px solid rgb(var(--accent));
   outline-offset: 2px;
 }
 /* text fields already show their state with the border, so the ring hugs them */
@@ -718,13 +214,16 @@ button, [role="switch"], [role="button"], a, input[type="range"], summary { touc
   animation: bp-pop 180ms ease-out;
 }
 
+/* a dialog that takes the place of another one (export steps): no fade, no pop */
+.bp-modal-overlay.bp-still, .bp-modal-overlay.bp-still .bp-modal { animation: none; }
+
 /* ==========================================================================
    SLIDERS: touch zone and focus
    ========================================================================== */
 .bp-range { transition: none; }
 .bp-range:focus-visible { outline: none; }
-.bp-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(var(--sky-500) / 0.45), 0 1px 3px rgba(0, 0, 0, 0.4); }
-.bp-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgb(var(--sky-500) / 0.45), 0 1px 3px rgba(0, 0, 0, 0.4); }
+.bp-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(var(--accent) / 0.45), 0 1px 3px rgba(0, 0, 0, 0.4); }
+.bp-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgb(var(--accent) / 0.45), 0 1px 3px rgba(0, 0, 0, 0.4); }
 .bp-range::-webkit-slider-thumb { transition: transform 120ms ease; }
 .bp-range:active::-webkit-slider-thumb { transform: scale(1.15); }
 @media (pointer: coarse) {
@@ -736,6 +235,81 @@ button, [role="switch"], [role="button"], a, input[type="range"], summary { touc
 /* ==========================================================================
    SEGMENTED CONTROL (components/ui/Segmented.tsx) and POPOVER
    ========================================================================== */
-.seg-on { background: #334155; color: #ffffff; }
-html.light .seg-on { background: #0369a1; color: #ffffff; box-shadow: 0 1px 2px rgba(3, 105, 161, 0.4); }
+.seg-on { background: rgb(var(--accent)); color: rgb(var(--accent-on)); }
 .bp-popover { animation: bp-pop 140ms ease-out; }
+
+
+/* ==========================================================================
+   HUMAN INTERFACE GUIDELINES (macOS) LAYER
+   Neutral system greys, system font, system accent (purple in dark / blue in light), default arrow cursor on controls,
+   accent focus ring, translucent toolbar, thin overlay-style scrollbars.
+   ========================================================================== */
+html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-synthesis: none; }
+body { font-family: "Jura Tabular", "Jura", system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -0.003em; }
+/* HIG: only links get the pointing hand; buttons keep the arrow */
+button, [role="button"], .cursor-pointer, select, label, summary { cursor: default !important; }
+button:disabled, .cursor-not-allowed { cursor: default !important; }
+/* Interface text is not selectable (fields and the about / error texts are) */
+body { -webkit-user-select: none; user-select: none; }
+input, textarea, [contenteditable], .selectable { -webkit-user-select: text; user-select: text; }
+/* Keyboard focus: the system focus ring in the accent colour */
+:focus { outline: none; }
+:focus-visible { outline: 3px solid rgb(var(--accent) / 0.55); outline-offset: 1px; border-radius: 6px; }
+input:focus-visible { outline-offset: 0; }
+/* Toolbar material: translucent and blurred, with a hairline separator below */
+header.sticky { -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); background-color: rgb(var(--c-canvas) / 0.72) !important; border-bottom: 0.5px solid rgba(255, 255, 255, 0.12) !important; }
+html.light header.sticky { border-bottom: 0.5px solid rgba(0, 0, 0, 0.12) !important; }
+/* Hairline (0.5 pt) separators and borders on Retina screens */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+  .border { border-width: 0.5px; }
+  .border-b { border-bottom-width: 0.5px; }
+  .border-t { border-top-width: 0.5px; }
+  .border-l { border-left-width: 0.5px; }
+  .border-r { border-right-width: 0.5px; }
+  .border-2 { border-width: 1.5px; }
+}
+/* Scrollbars: thin, rounded, shown quietly */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(128, 128, 134, 0.45); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(128, 128, 134, 0.7); background-clip: content-box; border: 3px solid transparent; }
+/* macOS: the traffic lights sit in the top-left corner of the unified toolbar */
+html.mac header .mac-traffic-space { display: block; width: 78px; flex: none; }
+.mac-traffic-space { display: none; }
+@media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
+/* the track bar: the top of the card at first; stuck to the top of the window it is a separate rounded tile with a shadow (no transparency) */
+/* the strip above the stuck tile has the colour of the page and spans the whole window: nothing that scrolls under the tile shows above it */
+/* the covering band ends 16 px above the bottom of the tile (its corner radius): around the rounded corners the content is seen under the tile, as under a floating card */
+.page-mask { background: linear-gradient(to bottom, rgb(var(--c-canvas)) calc(100% - 16px), transparent calc(100% - 16px)); }
+#track-bar.is-stuck { box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.35); }
+html.light #track-bar.is-stuck { box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.12); }
+
+/* no header any more: the sticky bars start at the top of the window */
+:root { --hdr: 0px; }
+/* macOS: room for the traffic lights above the emblem in the playlist column */
+.mac-top-space { display: none; }
+html.mac .mac-top-space { display: block; height: 28px; flex: none; }
+
+/* Lucide icons are 24 px everywhere (rule above); small controls ask for a smaller icon with these classes */
+svg.lucide.icon-mark { width: 11px !important; height: 11px !important; }   /* the play / pause mark of the current track: about 2.75x the 4px drag dot */
+svg.lucide.icon-xs { width: 14px !important; height: 14px !important; }
+svg.lucide.icon-sm { width: 16px !important; height: 16px !important; }
+
+/* Free metronome: one row when there is room (title | tempo | lamps | volume | Start); when there is not, the first row keeps the title and Start
+   (on the right), everything else goes to the second row */
+.fm-card { container-type: inline-size; }
+.fm-grid { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; }
+.fm-rest { display: contents; }
+.fm-vol { min-width: 0; }
+@container (max-width: 1120px) {
+  .fm-grid { grid-template-columns: minmax(0, 1fr) auto; }
+  .fm-rest { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; grid-column: 1 / -1; grid-row: 2; }
+  .fm-vol { flex: 1 1 220px; }
+  .fm-start { grid-column: 2; grid-row: 1; }
+}
+
+/* The globe of the song search (SearchGlobe): the two meridians are squeezed to a line and back, half a turn apart */
+@keyframes globe-turn { 0% { transform: scaleX(1); } 50% { transform: scaleX(0.04); } 100% { transform: scaleX(1); } }
+.globe-meridian { transform-box: fill-box; transform-origin: center; animation: globe-turn 2.4s linear infinite; }
+.globe-meridian-2 { animation-delay: -1.2s; }
+@media (prefers-reduced-motion: reduce) { .globe-meridian { animation: none; } .globe-meridian-2 { display: none; } }

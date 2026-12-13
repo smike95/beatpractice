@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onFilesOpened, pickAudioFiles, pickFolder } from "../platform";
 import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core";
-import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, StemMix } from "../types";
+import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
+import { lookupTrackEx, loadLookupEnabled } from "../utils/trackLookup";
+import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates";
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
+import { bpmSpan } from "../utils/bpm";
 
-const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "beatpack"];
+const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
@@ -24,6 +27,30 @@ function effectiveGain(mix: StemMix, i: number): number {
 }
 const MODE_KEY = "rt_playmode_v1";
 const SOUND_KEY = "rt_clicksound_v1";
+const SUB_KEY = "rt_clicksub_v1";
+const TAGS_KEY = "rt_tags_v1";
+const TAG_ORDER_KEY = "rt_tagorder_v1";   // { tagId: [trackId, ...] }: the order of the tracks inside each tag
+const TAG_VIEW_KEY = "rt_tagview_v1";     // the tag whose list is shown (null = the whole playlist)
+
+function loadTags(): PlaylistTag[] {
+  try {
+    const j = JSON.parse(localStorage.getItem(TAGS_KEY) || "[]");
+    if (Array.isArray(j)) return j.filter((t) => t && typeof t.id === "string" && typeof t.name === "string");
+  } catch { /* ignore */ }
+  return [];
+}
+function loadTagOrder(): Record<string, string[]> {
+  try {
+    const j = JSON.parse(localStorage.getItem(TAG_ORDER_KEY) || "{}");
+    if (j && typeof j === "object" && !Array.isArray(j)) {
+      const out: Record<string, string[]> = {};
+      for (const k of Object.keys(j)) if (Array.isArray(j[k])) out[k] = j[k].filter((x: unknown) => typeof x === "string");
+      return out;
+    }
+  } catch { /* ignore */ }
+  return {};
+}
+const sameTag = (a: string, b: string) => a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 
 function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
   try {
@@ -47,6 +74,68 @@ function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
   return { items: [], activeId: null };
 }
 
+const recognising = new Set<string>();   // tracks whose search is running now
+const givenUp = new Set<string>();       // tracks whose search failed on the network every time in this session (tried again at the next start or when the track is opened)
+const ATTEMPT_PAUSES = [0, 4000, 12000]; // up to three attempts in a row; the first one at once
+
+/**
+ * Quietly recognises artist, title and cover from the file name (or from the tags the track already has) and never shows an error.
+ * It fills only what is empty: the text of a track the person has not described, the cover of a track without one, and marks what it filled
+ * (the person can cancel that). The text goes in as soon as it is known, the cover when it is found. If the network or the database does not answer,
+ * it tries again after a few seconds, up to three times in a row.
+ * Returns "done" when the search got its answers (found, or sure there is nothing), "failed" when it did not, "busy" when it is already running.
+ */
+async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefined, patch: (id: string, f: (it: PlaylistItem) => PlaylistItem) => void): Promise<"done" | "failed" | "busy"> {
+  if (recognising.has(id)) return "busy";
+  recognising.add(id);
+  try {
+    for (let attempt = 0; attempt < ATTEMPT_PAUSES.length; attempt++) {
+      if (ATTEMPT_PAUSES[attempt] > 0) await new Promise((r) => setTimeout(r, ATTEMPT_PAUSES[attempt]));
+      const it = getItem();
+      if (!it || it.lookupDeclined) return "done";
+      const needText = !(it.artist || it.title);
+      const needCover = !it.cover && !it.coverDeclined;
+      if (!needText && !needCover) return "done";
+      const ac = new AbortController();
+      const stop = setTimeout(() => ac.abort(), 45000);
+      try {
+        const input = it.artist && it.title ? `${it.artist} - ${it.title}` : it.name;
+        const res = await lookupTrackEx(input, ac.signal, {
+          maxCovers: 1,
+          onText: (txt) => {
+            // only a name that is the file name word for word is filled in at once; anything else waits as a suggestion (below)
+            if (needText && txt.exact) patch(id, (x) => (x.artist || x.title || x.lookupDeclined ? x : { ...x, artist: txt.artist, title: txt.title, autoFilled: { ...x.autoFilled, text: true } }));
+          },
+        });
+        if (res.reason === "off") return "done";
+        const r = res.result;
+        if (r) patch(id, (x) => {
+          if (x.lookupDeclined) return x;
+          const fillText = !(x.artist || x.title);
+          const wantCover = !x.cover && !x.coverDeclined && !!r.cover;
+          if (!fillText && !wantCover) return x;
+          if (r.exact) {
+            return {
+              ...x,
+              artist: fillText ? r.artist : x.artist,
+              title: fillText ? r.title : x.title,
+              cover: wantCover ? r.cover : x.cover,
+              suggestion: undefined,
+              autoFilled: { ...x.autoFilled, ...(fillText ? { text: true } : {}), ...(wantCover ? { cover: true } : {}) },
+            };
+          }
+          // not word for word: nothing is changed, the person decides (the "Auto" mark opens the dialog with this filled in)
+          if (x.suggestion) return x;
+          return { ...x, suggestion: { ...(fillText ? { artist: r.artist, title: r.title } : {}), ...(wantCover ? { cover: r.cover } : {}) } };
+        });
+        // found with everything it was asked for, or the database is sure it has nothing: no point in asking again
+        if (res.completed && (r ? (r.cover || !needCover) : true)) return "done";
+      } catch { /* silent by design; the next attempt follows */ } finally { clearTimeout(stop); }
+    }
+    return "failed";
+  } finally { recognising.delete(id); }
+}
+
 function fileName(path: string): string {
   const n = path.split(/[\\/]/).pop() ?? path;
   return n.replace(/\.[^.]+$/, "");
@@ -57,10 +146,10 @@ function isAudio(path: string): boolean {
   return AUDIO_EXTS.includes(ext);
 }
 
-/** "Artist — Title" when the user filled them in, otherwise the file name */
+/** "Artist – Title" when the user filled them in, otherwise the file name */
 export function displayName(it: { name: string; artist?: string; title?: string }): string {
   const a = (it.artist ?? "").trim(), t = (it.title ?? "").trim();
-  if (a && t) return `${a} — ${t}`;
+  if (a && t) return `${a} – ${t}`;
   return t || a || it.name;
 }
 
@@ -89,6 +178,46 @@ function mostCommonBarLength(data: SongData): number {
   return best;
 }
 
+/** A track that looks like one already in the playlist, waiting for the user's decision. */
+export interface DupAsk {
+  existing: PlaylistItem;
+  incoming: PlaylistItem;
+  index: number;   // which duplicate of this batch it is
+  total: number;   // how many duplicates the batch has
+}
+
+/** A new loop that shares bars with existing loops, waiting for the user's decision. */
+export interface LoopChoice {
+  start: number;
+  end: number;
+  hits: number[];                 // indices of the existing loops it shares bars with
+  origin: "drag" | "add";
+}
+
+/** Indices of the loops that share at least some bars with start..end (loops that only touch at a bar line do not count). */
+function overlappingLoops(loops: LoopSlot[], start: number, end: number): number[] {
+  const out: number[] = [];
+  loops.forEach((l, i) => { if (Math.min(l.end, end) - Math.max(l.start, start) > 0.02) out.push(i); });
+  return out;
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+/**
+ * The snapshot of the core once it is READY again. After a meter mode is applied the core re-reads the saved analysis, and the tempo it reports
+ * changes (the halved or doubled tempo), so the numbers of the track must be taken from here and not from the snapshot that came before.
+ */
+async function readySnapshot(isStale: () => boolean): Promise<Snapshot | null> {
+  for (let i = 0; i < 600; i++) {
+    if (isStale()) return null;
+    const x = await core.snapshot();
+    if (x.state === BC.READY) return x;
+    if (x.state === BC.ERROR) return null;
+    await sleep(100);
+  }
+  return null;
+}
+
 export function usePlayer() {
   const [init, setInit] = useState<InitInfo | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -113,6 +242,8 @@ export function usePlayer() {
   const [loops, setLoops] = useState<LoopSlot[]>([]);
   const [activeLoop, setActiveLoop] = useState<number | null>(null);
   const [selectedLoop, setSelectedLoop] = useState(0);
+  // a new loop that shares bars with existing ones waits here until the user decides (new loop / change one of the hit loops)
+  const [loopChoice, setLoopChoice] = useState<LoopChoice | null>(null);
   const [caps, setCaps] = useState<Caps>({ clickSounds: 0, countInBeats: false, stems: false, meterModes: false });
   const [stemsInfo, setStemsInfo] = useState<StemsInfo | null>(null);
   const [stemMix, setStemMixState] = useState<StemMix>(defaultMix());
@@ -122,6 +253,7 @@ export function usePlayer() {
     const v = localStorage.getItem(MODE_KEY);
     return v === "repeat" || v === "next" ? v : "stop";
   });
+  const [clickSub, setClickSubState] = useState<number>(() => (localStorage.getItem(SUB_KEY) === "1" ? 1 : 0));   // 1 = half-beat clicks
   const [clickSound, setClickSoundState] = useState<number>(() => Number(localStorage.getItem(SOUND_KEY) ?? 0) || 0);
 
   const requestedId = useRef<string | null>(null);
@@ -131,6 +263,13 @@ export function usePlayer() {
   const playModeRef = useRef<PlayMode>(playMode);
   playModeRef.current = playMode;
   const opening = useRef(false);
+  // Which snapshot belongs to which opened track: the core has no track id, so snapshots are numbered.
+  // A READY snapshot is trusted only if its request started after core.openFile() returned for the requested track
+  // (otherwise it is the previous track's snapshot and its tempo / length would land on the new track).
+  const pollSeq = useRef(0);        // number of the latest snapshot request that was started
+  const snapSeq = useRef(0);        // number of the request that produced the current `snap`
+  const freshFrom = useRef(0);      // the first request number that already reflects the requested track
+  const openGen = useRef(0);        // grows with every track opening; stale async work compares against it
   const playlistRef = useRef(playlist);
   playlistRef.current = playlist;
 
@@ -160,8 +299,9 @@ export function usePlayer() {
       if (busy) return;
       busy = true;
       try {
+        const my = ++pollSeq.current;
         const s = await core.snapshot();
-        if (!stop) setSnap(s);
+        if (!stop) { snapSeq.current = my; setSnap(s); }
       } catch (e) {
         if (!stop) setMessage(String(e));
       } finally {
@@ -188,6 +328,12 @@ export function usePlayer() {
     setPlayModeState(m);
     try { localStorage.setItem(MODE_KEY, m); } catch { /* ignore */ }
   }, []);
+  const setClickSubdivision = useCallback((mode: number) => {
+    const m = mode === 1 ? 1 : 0;
+    setClickSubState(m);
+    try { localStorage.setItem(SUB_KEY, String(m)); } catch { /* ignore */ }
+    core.setClickSubdivision(m).catch(() => {});
+  }, []);
   const setClickSound = useCallback((id: number) => {
     setClickSoundState(id);
     try { localStorage.setItem(SOUND_KEY, String(id)); } catch { /* ignore */ }
@@ -202,27 +348,157 @@ export function usePlayer() {
   // a pack from another owner: shown until the user confirms
   const [packNotice, setPackNotice] = useState<{ owner: string; title: string } | null>(null);
 
+  // ---- tags of the tracks -----------------------------------------------------------------------
+  const [tags, setTags] = useState<PlaylistTag[]>(loadTags);
+  const tagsRef = useRef<PlaylistTag[]>(tags);
+  useEffect(() => {
+    tagsRef.current = tags;
+    try { localStorage.setItem(TAGS_KEY, JSON.stringify(tags)); } catch { /* ignore */ }
+  }, [tags]);
+
+  /** Makes a tag (or finds the one with the same name) and returns its id; null for an empty name. */
+  const createTag = useCallback((name: string): string | null => {
+    const n = name.trim().slice(0, 32);
+    if (!n) return null;
+    const found = tagsRef.current.find((t) => sameTag(t.name, n));
+    if (found) return found.id;
+    const tag: PlaylistTag = { id: `tag_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: n };
+    tagsRef.current = [...tagsRef.current, tag];
+    setTags(tagsRef.current);
+    return tag.id;
+  }, []);
+  const renameTag = useCallback((id: string, name: string): boolean => {
+    const n = name.trim().slice(0, 32);
+    if (!n || tagsRef.current.some((t) => t.id !== id && sameTag(t.name, n))) return false;
+    tagsRef.current = tagsRef.current.map((t) => (t.id === id ? { ...t, name: n } : t));
+    setTags(tagsRef.current);
+    return true;
+  }, []);
+  /** Deletes the tag and takes it off every track that had it. */
+  const deleteTag = useCallback((id: string) => {
+    tagsRef.current = tagsRef.current.filter((t) => t.id !== id);
+    setTags(tagsRef.current);
+    setPlaylist((prev) => prev.map((it) => (it.tags?.includes(id) ? { ...it, tags: it.tags.filter((x) => x !== id) } : it)));
+    setTagOrder((o) => { const { [id]: _gone, ...rest } = o; return rest; });
+    setTagViewState((v) => (v === id ? null : v));
+  }, []);
+  const toggleItemTag = useCallback((itemId: string, tagId: string) => {
+    setPlaylist((prev) => prev.map((it) => {
+      if (it.id !== itemId) return it;
+      const cur = it.tags ?? [];
+      return { ...it, tags: cur.includes(tagId) ? cur.filter((x) => x !== tagId) : [...cur, tagId] };
+    }));
+  }, []);
+  const addTagToItem = useCallback((itemId: string, name: string) => {
+    const id = createTag(name);
+    if (!id) return;
+    setPlaylist((prev) => prev.map((it) => (it.id === itemId && !(it.tags ?? []).includes(id) ? { ...it, tags: [...(it.tags ?? []), id] } : it)));
+  }, [createTag]);
+
+  // ---- a tag as a saved list: the tracks that have it, in the order the user gave them inside this tag ----
+  const [tagOrder, setTagOrder] = useState<Record<string, string[]>>(loadTagOrder);
+  const [tagView, setTagViewState] = useState<string | null>(() => {
+    try { return localStorage.getItem(TAG_VIEW_KEY); } catch { return null; }
+  });
+  useEffect(() => { try { localStorage.setItem(TAG_ORDER_KEY, JSON.stringify(tagOrder)); } catch { /* ignore */ } }, [tagOrder]);
+  useEffect(() => {
+    try { if (tagView) localStorage.setItem(TAG_VIEW_KEY, tagView); else localStorage.removeItem(TAG_VIEW_KEY); } catch { /* ignore */ }
+  }, [tagView]);
+  const activeTagView = tagView && tags.some((t) => t.id === tagView) ? tagView : null;   // a deleted tag is no view
+  /** The list that is shown (and played in order): the whole playlist, or the tracks of the chosen tag in their own order. */
+  const viewList = useMemo(() => {
+    if (!activeTagView) return playlist;
+    const own = playlist.filter((it) => (it.tags ?? []).includes(activeTagView));
+    const order = tagOrder[activeTagView] ?? [];
+    const rank = (id: string) => { const k = order.indexOf(id); return k < 0 ? Number.MAX_SAFE_INTEGER : k; };
+    return own.map((it, i) => ({ it, i })).sort((x, y) => rank(x.it.id) - rank(y.it.id) || x.i - y.i).map((x) => x.it);   // tracks without a place keep the playlist order, after the placed ones
+  }, [playlist, tagOrder, activeTagView]);
+  const tagOrderRef = useRef(tagOrder);
+  tagOrderRef.current = tagOrder;
+  const viewListRef = useRef<PlaylistItem[]>(viewList);
+  viewListRef.current = viewList;
+  /** The tracks that have the tag, in the order they have inside it. */
+  const listForTag = useCallback((tagId: string): PlaylistItem[] => {
+    const own = playlistRef.current.filter((it) => (it.tags ?? []).includes(tagId));
+    const order = tagOrderRef.current[tagId] ?? [];
+    const rank = (id: string) => { const k = order.indexOf(id); return k < 0 ? Number.MAX_SAFE_INTEGER : k; };
+    return own.map((it, i) => ({ it, i })).sort((x, y) => rank(x.it.id) - rank(y.it.id) || x.i - y.i).map((x) => x.it);
+  }, []);
+  const setTagView = useCallback((id: string | null) => setTagViewState(id), []);
+  /** Moves a track inside the list of the chosen tag (the order of the whole playlist stays as it is). */
+  const reorderInTag = useCallback((from: number, to: number) => {
+    const tagId = activeTagView;
+    const ids = viewListRef.current.map((it) => it.id);
+    if (!tagId || from < 0 || from >= ids.length || to < 0 || to >= ids.length || from === to) return;
+    const [moved] = ids.splice(from, 1);
+    ids.splice(to, 0, moved);
+    setTagOrder((o) => ({ ...o, [tagId]: ids }));
+  }, [activeTagView]);
+
   const patchItem = useCallback((id: string, patch: (it: PlaylistItem) => PlaylistItem) => {
     setPlaylist((prev) => prev.map((it) => (it.id === id ? patch(it) : it)));
   }, []);
+
+  // ---- automatic recognition of artist, title and cover -----------------------------------------
+  // It starts by itself for every track that has not been looked up yet: when files are added, when the app starts with such tracks in the list, and when a track is opened.
+  const startRecognition = useCallback(async (id: string) => {
+    if (!loadLookupEnabled()) return;
+    const r = await recogniseTrack(id, () => playlistRef.current.find((p) => p.id === id), patchItem);
+    if (r === "done") { givenUp.delete(id); patchItem(id, (it) => ({ ...it, lookupTried: true })); }
+    else if (r === "failed") givenUp.add(id);
+  }, [patchItem]);
+  const startRecognitionRef = useRef(startRecognition);
+  startRecognitionRef.current = startRecognition;
+  const pumping = useRef(false);
+  useEffect(() => {
+    if (!loadLookupEnabled()) return;
+    const wants = (p: PlaylistItem) => !p.lookupTried && !p.lookupDeclined && !p.suggestion && !recognising.has(p.id) && !givenUp.has(p.id) && (!(p.artist || p.title) || (!p.cover && !p.coverDeclined));
+    const timer = setTimeout(async () => {
+      if (pumping.current) return;
+      pumping.current = true;
+      try {
+        for (;;) {
+          const list = playlistRef.current;
+          const next = list.find((p) => p.id === requestedId.current && wants(p)) ?? list.find(wants);   // the open track first, then the others one after another
+          if (!next) break;
+          await startRecognitionRef.current(next.id);
+          if (givenUp.has(next.id) && !playlistRef.current.some((p) => wants(p))) break;
+        }
+      } finally { pumping.current = false; }
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [playlist.length]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- opening tracks -------------------------------------------------------------------------
   const openTrack = useCallback(async (item: PlaylistItem) => {
     requestedId.current = item.id;
     handledId.current = null;
     opening.current = true;
+    openGen.current += 1;
+    freshFrom.current = Number.MAX_SAFE_INTEGER;   // nothing is trusted until the core has accepted the file
     setSong(null);
     setSongReady(false);
     setLoops([]);
     setActiveLoop(null);
+    setLoopChoice(null);
     setMessage("");
+    const gen = openGen.current;
     try {
-      const ok = await core.openFile(item.path);
-      if (!ok) setMessage("Не вдалося відкрити файл (ядро зайняте або файл недоступний).");
+      // the core may still be finishing the previous file: ask again for a while instead of reporting a failure at once
+      let ok = false;
+      for (let attempt = 0; attempt < 12 && !ok; attempt++) {
+        if (openGen.current !== gen) return;          // another track was chosen: that call takes over
+        ok = await core.openFile(item.path);
+        if (!ok) await sleep(300);
+      }
+      if (!ok && openGen.current === gen) setMessage("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.");
     } catch (e) {
-      setMessage(String(e));
+      if (openGen.current === gen) setMessage(String(e));
     } finally {
-      opening.current = false;
+      if (openGen.current === gen) {
+        freshFrom.current = pollSeq.current + 1;       // only requests started from now on describe this track
+        opening.current = false;
+      }
     }
   }, []);
 
@@ -240,28 +516,40 @@ export function usePlayer() {
     if (!snap || snap.state !== BC.READY) return;
     const id = requestedId.current;
     if (!id || opening.current || handledId.current === id) return;
+    if (snapSeq.current < freshFrom.current) return;   // still the previous track's READY snapshot
     handledId.current = id;
-    const s = snap;
+    const gen = openGen.current;
+    const stale = () => requestedId.current !== id || openGen.current !== gen;   // the user has switched tracks meanwhile
     (async () => {
       try {
         const item = playlistRef.current.find((p) => p.id === id);
+        setMessage((m) => (m.startsWith("Не вдалося відкрити файл") ? "" : m));   // it opened after all
         await core.setMeterMode(item?.meterMode ?? 0).catch(() => false);   // re-reads the saved analysis: fast
+        if (stale()) return;
+        // the core keeps the meter mode of the previous track until now: the tempo has to be read after the mode of THIS track is applied
+        const sNow = await readySnapshot(stale);
+        if (!sNow || stale()) return;
         const data = await core.songData();
+        if (stale()) return;
         const speed = item?.speed ?? 1;
         await core.setSpeed(speed);
+        if (stale()) return;
         const slots = item?.loops ?? [];
         const act = item?.activeLoop ?? null;
         setLoops(slots);
         setSelectedLoop(0);
         if (act !== null && slots[act] && slots[act].end > slots[act].start) {
           const ok = await core.setLoop(slots[act].start, slots[act].end);
+          if (stale()) return;
           setActiveLoop(ok ? act : null);
         } else {
           await core.clearLoop();
+          if (stale()) return;
           setActiveLoop(null);
         }
         // a .beatpack brings its own title, loops and owner
         const pk = await core.packInfo();
+        if (stale()) return;
         if (pk.isPack) {
           const mine = getOwnerId();
           if (pk.owner && mine && pk.owner !== mine) setPackNotice({ owner: pk.owner, title: pk.title || item?.name || "" });
@@ -281,19 +569,26 @@ export function usePlayer() {
         setSong(data);
         if (item) {
           const len = mostCommonBarLength(data);
+          const span = bpmSpan(computeSections(data.times, data.posInBar, data.barLength, sNow.duration).map((x) => x.bpm));
           patchItem(id, (it) => ({
             ...it,
             trackInfo: {
               ...it.trackInfo,
-              duration: s.duration,
-              originalBpm: Math.round(s.songBpm),
-              originalBpmExact: Math.round(s.songBpm * 10) / 10,
-              currentBpm: Math.round(s.songBpm * speed),
+              duration: sNow.duration,
+              originalBpm: Math.round(sNow.songBpm),
+              originalBpmExact: Math.round(sNow.songBpm * 10) / 10,
+              bpmMin: span?.min,
+              bpmMax: span?.max,
+              currentBpm: Math.round(sNow.songBpm * speed),
               timeSignature: `${len}/4`,
             },
           }));
         }
         setSongReady(true);
+        // the first time a track is opened (the tempo is known now): look up artist, title and cover once; if it fails (no internet...), the pencil tries again
+        const first = playlistRef.current.find((p) => p.id === id);
+        // (also when the text is there but the cover is not; an attempt that failed on the network is repeated the next time the track is opened)
+        if (first && !first.lookupTried && !first.lookupDeclined && (!first.artist || !first.title || !first.cover)) void startRecognitionRef.current(id);
         if (autoPlayId.current === id) {
           autoPlayId.current = null;
           await core.play();
@@ -313,6 +608,9 @@ export function usePlayer() {
     core.setSongVolume(isTrackMuted ? 0 : trackVolume).catch(() => {});
   }, [songReady, metronomeConfig, trackVolume, isTrackMuted]);
 
+  // also at start and when a song is opened (the engine is made anew for every song)
+  useEffect(() => { core.setClickSubdivision(clickSub).catch(() => {}); }, [songReady, clickSub]);
+
   useEffect(() => {
     if (songReady && caps.clickSounds > 0) core.setClickSound(clickSound).catch(() => {});
   }, [songReady, caps.clickSounds, clickSound]);
@@ -327,17 +625,20 @@ export function usePlayer() {
   );
   const barTimes = useMemo(() => (song ? barStartTimes(song.times, song.posInBar) : []), [song]);
   const variableTempo = useMemo(() => (song ? tempoVaries(song.times, song.posInBar, song.barLength) : false), [song]);
-  // bar lengths present in the song, most frequent first (e.g. ["4/4", "3/4"]); "variable" if a second length is more than noise
+  // bar lengths of the song, most frequent first (e.g. ["4/4", "3/4"]). They are taken from the sections, so this line always agrees with the section
+  // list: a stretch shorter than 4 bars at the edge of the song is absorbed into its neighbour and is not a meter of its own.
   const meters = useMemo(() => {
     if (!song) return [] as { len: number; n: number }[];
     const counts = new Map<number, number>();
-    for (let i = 0; i < song.posInBar.length; i++) if (song.posInBar[i] === 1) counts.set(song.barLength[i], (counts.get(song.barLength[i]) ?? 0) + 1);
+    if (sections.length > 0) {
+      for (const s of sections) for (const m of s.meters) counts.set(m, (counts.get(m) ?? 0) + s.bars);
+    } else {
+      for (let i = 0; i < song.posInBar.length; i++) if (song.posInBar[i] === 1) counts.set(song.barLength[i], (counts.get(song.barLength[i]) ?? 0) + 1);
+    }
     return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([len, n]) => ({ len, n }));
-  }, [song]);
-  const variableMeter = useMemo(() => {
-    const total = meters.reduce((a, m) => a + m.n, 0);
-    return meters.length > 1 && total > 0 && (total - meters[0].n >= 3) && (total - meters[0].n) / total >= 0.04;
-  }, [meters]);
+  }, [song, sections]);
+  // a second length counts as soon as it makes a section of its own (sections already need 4 bars in a row)
+  const variableMeter = meters.length > 1;
   const meterLabels = useMemo(() => meters.map((m) => `${m.len}/4`), [meters]);
   const loop: LoopRange =
     activeLoop !== null && loops[activeLoop]
@@ -345,8 +646,9 @@ export function usePlayer() {
       : NO_LOOP;
 
   const track: (AudioTrackInfo & {
-    sections: TempoSection[]; bpmExact: number; variableTempo: boolean; variableMeter: boolean;
+    sections: TempoSection[]; bpmExact: number; bpmMin?: number; bpmMax?: number; variableTempo: boolean; variableMeter: boolean;
     meterLabels: string[]; originalBpmExact: number; displayName: string; fileName: string; artist: string; title: string; cover: string;
+    autoFilled: boolean; lookupDeclined: boolean; coverDeclined: boolean; suggestion?: { artist?: string; title?: string; cover?: string };
   }) | null = activeItem
     ? {
         name: activeItem.name,
@@ -354,6 +656,10 @@ export function usePlayer() {
         artist: activeItem.artist ?? "",
         title: activeItem.title ?? "",
         cover: activeItem.cover ?? "",
+        autoFilled: !!(activeItem.autoFilled?.text || activeItem.autoFilled?.cover),
+        lookupDeclined: !!activeItem.lookupDeclined,
+        coverDeclined: !!activeItem.coverDeclined,
+        suggestion: activeItem.suggestion,
         displayName: displayName(activeItem),
         originalBpmExact: ready && snap ? Math.round(snap.songBpm * 10) / 10 : activeItem.trackInfo.originalBpmExact ?? activeItem.trackInfo.originalBpm,
         meterLabels,
@@ -364,6 +670,8 @@ export function usePlayer() {
           ready && snap?.beat ? `${snap.beat.barLength}/4` : activeItem.trackInfo.timeSignature,
         sections,
         bpmExact: ready && snap ? snap.songBpm * snap.speed : activeItem.trackInfo.currentBpm,
+        bpmMin: ready ? (bpmSpan(sections.map((x) => x.bpm))?.min ?? activeItem.trackInfo.bpmMin) : activeItem.trackInfo.bpmMin,
+        bpmMax: ready ? (bpmSpan(sections.map((x) => x.bpm))?.max ?? activeItem.trackInfo.bpmMax) : activeItem.trackInfo.bpmMax,
         variableTempo,
         variableMeter,
       }
@@ -454,7 +762,7 @@ export function usePlayer() {
       if (!slot) return;
       const ok = await core.setLoop(slot.start, slot.end);
       if (!ok) {
-        setMessage("Ядро не прийняло цикл (завеликий або замалий).");
+        setMessage("Цикл завеликий або замалий.");
         return;
       }
       setActiveLoop(idx);
@@ -472,24 +780,43 @@ export function usePlayer() {
       setLoops(next);
       if (activeLoop === idx) {
         const ok = await core.setLoop(slot.start, slot.end);
-        if (!ok) setMessage("Ядро не прийняло цикл (завеликий або замалий).");
+        if (!ok) setMessage("Цикл завеликий або замалий.");
       }
       persistLoops(next, activeLoop);
     },
     [ready, loops, activeLoop, persistLoops],
   );
 
-  /** New loop: the current bar and the next three bars. */
+  /** Puts a loop from the "+" button into the list: `target` is "new" or the index of the loop it replaces. */
+  const applyAddLoop = useCallback(
+    async (slot: LoopSlot, target: "new" | number) => {
+      const makeNew = target === "new";
+      if (makeNew && loops.length >= MAX_LOOPS) return;
+      if (!makeNew && !loops[target]) return;
+      const idx = makeNew ? loops.length : target;
+      const put: LoopSlot = makeNew || !loops[idx]?.name ? slot : { ...slot, name: loops[idx].name };   // a changed loop keeps its name
+      const next = makeNew ? [...loops, put] : loops.map((l, i) => (i === idx ? put : l));
+      setLoops(next);
+      setSelectedLoop(idx);
+      if (activeLoop === idx) {
+        const ok = await core.setLoop(put.start, put.end);
+        if (!ok) setMessage("Цикл завеликий або замалий.");
+      }
+      persistLoops(next, activeLoop);
+    },
+    [loops, activeLoop, persistLoops],
+  );
+
+  /** New loop: the current bar and the next three bars. If it shares bars with existing loops, the user is asked first. */
   const addLoop = useCallback(() => {
     if (!ready || !snap || loops.length >= MAX_LOOPS || barTimes.length === 0) return;
     const bi = Math.max(0, lastLE(barTimes, snap.position));
     const endBar = Math.min(barTimes.length, bi + 4);
     const slot: LoopSlot = { start: barTimes[bi], end: endBar < barTimes.length ? barTimes[endBar] : snap.duration };
-    const next = [...loops, slot];
-    setLoops(next);
-    setSelectedLoop(next.length - 1);
-    persistLoops(next, activeLoop);
-  }, [ready, snap, loops, barTimes, activeLoop, persistLoops]);
+    const hits = overlappingLoops(loops, slot.start, slot.end);
+    if (hits.length > 0) { setLoopChoice({ start: slot.start, end: slot.end, hits, origin: "add" }); return; }
+    void applyAddLoop(slot, "new");
+  }, [ready, snap, loops, barTimes, applyAddLoop]);
 
   const removeLoop = useCallback(
     async (idx: number) => {
@@ -509,16 +836,18 @@ export function usePlayer() {
     [loops, activeLoop, selectedLoop, persistLoops],
   );
 
-  /** A loop dragged on the waveform becomes a NEW loop while there is room for one (up to MAX_LOOPS); when they are all taken it replaces the selected one. */
-  const dragLoop = useCallback(
-    async (start: number, end: number) => {
+  /** Puts a loop dragged on the waveform into the list: `target` is "new" or the index of the loop it replaces; it becomes the active loop. */
+  const applyDragLoop = useCallback(
+    async (start: number, end: number, target: "new" | number) => {
       if (!ready || !activeId) return;
-      const makeNew = loops.length < MAX_LOOPS;
-      const idx = makeNew ? loops.length : Math.min(selectedLoop, loops.length - 1);
+      const makeNew = target === "new";
+      if (makeNew && loops.length >= MAX_LOOPS) return;
+      if (!makeNew && !loops[target]) return;
+      const idx = makeNew ? loops.length : target;
       const slot: LoopSlot = makeNew ? { start, end } : { start, end, ...(loops[idx]?.name ? { name: loops[idx].name } : {}) };   // a replaced loop keeps its name
       const ok = await core.setLoop(start, end);
       if (!ok) {
-        setMessage("Ядро не прийняло цикл (завеликий або замалий).");
+        setMessage("Цикл завеликий або замалий.");
         return;
       }
       const next = makeNew ? [...loops, slot] : loops.map((l, i) => (i === idx ? slot : l));
@@ -528,7 +857,55 @@ export function usePlayer() {
       persistLoops(next, idx);
       await core.seek(start).catch(() => {});
     },
-    [ready, activeId, loops, selectedLoop, persistLoops],
+    [ready, activeId, loops, persistLoops],
+  );
+
+  /**
+   * A loop dragged on the waveform becomes a NEW loop while there is room for one (up to MAX_LOOPS); when they are all taken it replaces the selected one.
+   * If it shares bars with existing loops, the user is asked first: a new loop, or change one of the loops it touches.
+   */
+  const dragLoop = useCallback(
+    async (start: number, end: number) => {
+      if (!ready || !activeId) return;
+      const hits = overlappingLoops(loops, start, end);
+      if (hits.length > 0) { setLoopChoice({ start, end, hits, origin: "drag" }); return; }
+      await applyDragLoop(start, end, loops.length < MAX_LOOPS ? "new" : Math.min(selectedLoop, loops.length - 1));
+    },
+    [ready, activeId, loops, selectedLoop, applyDragLoop],
+  );
+
+  /**
+   * The user's answer in the dialog about a loop that shares bars: the new loop (with the edges as set there) and the existing loops (their edges may
+   * have been moved too). "replace": the new loop takes the place (and the name) of the loop `target`, the other loops stay; "separate": it is added
+   * as one more loop. The new loop becomes the active one. null = cancel.
+   */
+  const resolveLoopChoice = useCallback(
+    async (answer: { mode: "replace" | "separate"; target?: number; newLoop: { start: number; end: number }; loops: LoopSlot[] } | null) => {
+      const c = loopChoice;
+      setLoopChoice(null);
+      if (!c || !answer || !ready || !activeId) return;
+      const base = answer.loops.map((l) => ({ ...l }));
+      const nl = answer.newLoop;
+      const target = answer.mode === "replace" && answer.target !== undefined && base[answer.target] ? answer.target : -1;
+      let next: LoopSlot[], idx: number;
+      if (target >= 0) {
+        idx = target;
+        const put: LoopSlot = { start: nl.start, end: nl.end, ...(base[idx].name ? { name: base[idx].name } : {}) };   // the replacing loop keeps the name
+        next = base.map((l, i) => (i === idx ? put : l));                                                           // the other loops stay
+      } else {
+        if (base.length >= MAX_LOOPS) return;
+        idx = base.length;
+        next = [...base, { start: nl.start, end: nl.end }];
+      }
+      const ok = await core.setLoop(nl.start, nl.end);
+      if (!ok) { setMessage("Цикл завеликий або замалий."); return; }
+      setLoops(next);
+      setSelectedLoop(idx);
+      setActiveLoop(idx);
+      persistLoops(next, idx);
+      await core.seek(nl.start).catch(() => {});
+    },
+    [loopChoice, ready, activeId, persistLoops],
   );
 
   const jumpBar = useCallback(
@@ -556,6 +933,16 @@ export function usePlayer() {
       void openTrack(item);
     },
     [activeId, songReady, openTrack],
+  );
+
+  /** Opens the track in the core again even if it is the active one (after the core was used for something else, e.g. the export of a library). */
+  const reloadTrack = useCallback(
+    (item: PlaylistItem) => {
+      core.pause().catch(() => {});
+      setActiveId(item.id);
+      void openTrack(item);
+    },
+    [openTrack],
   );
 
   const reorderTracks = useCallback((from: number, to: number) => {
@@ -592,8 +979,123 @@ export function usePlayer() {
     [activeId, openTrack],
   );
 
+  // ---- duplicates: a track that is already in the playlist (the same song) is not added silently ----
+  const [dupAsk, setDupAsk] = useState<DupAsk | null>(null);
+  const dupResolver = useRef<((a: { choice: DupChoice; all: boolean }) => void) | null>(null);
+  const answerDup = useCallback((choice: DupChoice, all: boolean) => {
+    setDupAsk(null);
+    const r = dupResolver.current;
+    dupResolver.current = null;
+    r?.({ choice, all });
+  }, []);
+  /**
+   * Adds the tracks to the playlist. For every one that is the same song as a track already there (or as an earlier one of this batch)
+   * the user chooses: keep the existing one, keep the new one (it takes the place of the existing one), or merge them (they complete each other).
+   * Returns, for every incoming id, the id of the track that stands for it in the playlist.
+   */
+  const integrateItems = useCallback(
+    async (incoming: PlaylistItem[]): Promise<Map<string, string>> => {
+      const finalId = new Map<string, string>();
+      const pool: PlaylistItem[] = [...playlistRef.current];
+      let total = 0;
+      { const sim = [...pool]; for (const it of incoming) { if (findDuplicate(sim, it)) total++; else sim.push(it); } }
+      const ops: PlaylistItem[] = [];
+      let remembered = null as DupChoice | null;
+      let n = 0;
+      for (const it of incoming) {
+        const ex = findDuplicate(pool, it);
+        if (!ex) { pool.push(it); ops.push(it); finalId.set(it.id, it.id); continue; }
+        n++;
+        let choice: DupChoice | null = remembered;
+        if (!choice) {
+          const a = await new Promise<{ choice: DupChoice; all: boolean }>((res) => { dupResolver.current = res; setDupAsk({ existing: ex, incoming: it, index: n, total }); });
+          choice = a.choice;
+          if (a.all) remembered = choice;
+        }
+        finalId.set(it.id, ex.id);
+        if (choice === "keep-existing") continue;
+        const updated = choice === "keep-new" ? replaceItem(ex, it) : mergeItems(ex, it);
+        pool[pool.findIndex((p) => p.id === ex.id)] = updated;
+        ops.push(updated);
+      }
+      setPlaylist((prev) => {
+        const next = [...prev];
+        for (const op of ops) {
+          const k = next.findIndex((p) => p.id === op.id);
+          if (k >= 0) next[k] = op; else next.push(op);
+        }
+        return next;
+      });
+      // the track that is open was replaced or merged: it is opened again from its new source
+      const open = ops.find((op) => op.id === requestedId.current && playlistRef.current.some((p) => p.id === op.id));
+      if (open) void openTrack(open);
+      return finalId;
+    },
+    [openTrack],
+  );
+
+  /** A library file (.beatlib): its packs are unpacked into the data folder of the app and added to the playlist with their tags and order. */
+  const importLibrary = useCallback(
+    async (path: string) => {
+      try {
+        const { manifest, files } = await core.libraryRead(path);
+        let m: { tags?: { id: string; name: string }[]; tracks?: { name?: string; artist?: string; title?: string; speed?: number; meterMode?: number; tags?: string[]; duration?: number; originalBpm?: number; cover?: string; hasStems?: boolean }[]; tagOrder?: Record<string, number[]> } = {};
+        try { m = JSON.parse(manifest); } catch { /* a library without a manifest: only the packs */ }
+        const tagMap: Record<string, string> = {};
+        for (const t of m.tags ?? []) { const id = createTag(t.name); if (id) tagMap[t.id] = id; }
+        const stamp = Date.now();
+        const items: PlaylistItem[] = files.map((p, i) => {
+          const t = m.tracks?.[i] ?? {};
+          const nm = t.name || fileName(p);
+          return {
+            id: `${stamp}_${i}_${Math.random().toString(36).slice(2, 7)}`,
+            name: nm,
+            path: p,
+            trackInfo: { name: nm, duration: t.duration ?? 0, originalBpm: t.originalBpm ?? 0, currentBpm: t.originalBpm ?? 0, timeSignature: "4/4" },
+            ...(t.cover ? { cover: t.cover } : {}),
+            ...(t.hasStems ? { hasStems: true } : {}),
+            speed: typeof t.speed === "number" ? t.speed : 1,
+            loops: [],
+            activeLoop: null,
+            ...(typeof t.meterMode === "number" ? { meterMode: t.meterMode } : {}),
+            ...(t.artist ? { artist: t.artist } : {}),
+            ...(t.title ? { title: t.title } : {}),
+            ...((t.tags ?? []).map((x) => tagMap[x]).filter(Boolean).length ? { tags: (t.tags ?? []).map((x) => tagMap[x]).filter(Boolean) } : {}),
+            addedAt: stamp + i,
+          } as PlaylistItem;
+        });
+        if (items.length === 0) return;
+        const finalId = await integrateItems(items);
+        const added = items.filter((it) => finalId.get(it.id) === it.id);
+        // the order inside every tag as it was in the library: after the tracks that were already placed there
+        setTagOrder((o) => {
+          const next = { ...o };
+          for (const [oldTag, idx] of Object.entries(m.tagOrder ?? {})) {
+            const local = tagMap[oldTag];
+            if (!local) continue;
+            const ids = idx.map((k) => (items[k] ? finalId.get(items[k].id) : undefined)).filter((x): x is string => !!x);
+            next[local] = [...(next[local] ?? []).filter((x) => !ids.includes(x)), ...ids];
+          }
+          return next;
+        });
+        setMessage(`Зі збірки: додано ${added.length}, уже були в плейлісті ${items.length - added.length}.`);
+        if (added.length > 0 && (!activeId || !playlistRef.current.some((p) => p.id === activeId))) {
+          setActiveId(added[0].id);
+          void openTrack(added[0]);
+        }
+      } catch (e) {
+        setMessage(`Не вдалося відкрити збірку: ${String(e)}`);
+      }
+    },
+    [activeId, openTrack, createTag, integrateItems],
+  );
+
   const addFiles = useCallback(
-    (paths: string[]) => {
+    (allPaths: string[]) => {
+      const libs = allPaths.filter((p) => /\.beatlib$/i.test(p));
+      libs.forEach((p) => { void importLibrary(p); });
+      const paths = allPaths.filter((p) => !/\.beatlib$/i.test(p));
+      if (libs.length > 0 && paths.length === 0) return;
       const good = paths.filter(isAudio);
       if (good.length === 0) {
         if (paths.length > 0) setMessage("Підтримуються файли mp3, wav, flac, ogg і пакети beatpack.");
@@ -613,13 +1115,16 @@ export function usePlayer() {
           addedAt: Date.now() + i,
         }));
       if (items.length === 0) return;
-      setPlaylist((prev) => [...prev, ...items]);
-      if (!activeId || !playlistRef.current.some((p) => p.id === activeId)) {
-        setActiveId(items[0].id);
-        void openTrack(items[0]);
-      }
+      void (async () => {
+        const finalId = await integrateItems(items);
+        const added = items.filter((it) => finalId.get(it.id) === it.id);
+        if (added.length > 0 && (!activeId || !playlistRef.current.some((p) => p.id === activeId))) {
+          setActiveId(added[0].id);
+          void openTrack(added[0]);
+        }
+      })();
     },
-    [activeId, openTrack],
+    [activeId, openTrack, importLibrary, integrateItems],
   );
 
   const openFilesDialog = useCallback(async () => {
@@ -637,6 +1142,12 @@ export function usePlayer() {
   const refreshStemsInfo = useCallback(() => {
     core.stemsInfo().then(setStemsInfo).catch(() => setStemsInfo(null));
   }, []);
+
+  useEffect(() => {
+    if (activeId && (stemsInfo?.cached || stemsState === 2)) {
+      patchItem(activeId, (it) => (it.hasStems ? it : { ...it, hasStems: true }));
+    }
+  }, [activeId, stemsInfo?.cached, stemsState, patchItem]);
 
   const persistMix = useCallback(
     (mix: StemMix, on?: boolean) => {
@@ -754,16 +1265,35 @@ export function usePlayer() {
   const setMeterMode = useCallback(
     async (mode: number) => {
       if (!ready || !activeId) return;
-      patchItem(activeId, (it) => ({ ...it, meterMode: mode, loops: [], activeLoop: null }));
-      setLoops([]);
+      // the loops belong to the meter mode they were made in: they are put aside now and come back when this mode is chosen again
+      const cur = playlistRef.current.find((p) => p.id === activeId);
+      const key = String(cur?.meterMode ?? 0);
+      const saved = { ...(cur?.modeLoops ?? {}), [key]: { loops: cur?.loops ?? [], activeLoop: cur?.activeLoop ?? null } };
+      const back = saved[String(mode)];
+      const backLoops = key === String(mode) ? [] : (back?.loops ?? []);
+      const backActive = key === String(mode) ? null : (back?.activeLoop ?? null);
+      patchItem(activeId, (it) => ({ ...it, meterMode: mode, modeLoops: saved, loops: backLoops, activeLoop: backActive }));
+      setLoops(backLoops);
       setActiveLoop(null);
       await core.clearLoop().catch(() => {});
       const ok = await core.setMeterMode(mode).catch(() => false);
       if (!ok) { setMessage("Не вдалося перерахувати розмір для цього треку."); return; }
+      const fresh = await readySnapshot(() => false);   // the tempo is halved / doubled together with the mode
       const data = await core.songData();
       setSong(data);
+      if (backActive !== null && backLoops[backActive]) {   // a loop that was playing in this mode plays again
+        const okLoop = await core.setLoop(backLoops[backActive].start, backLoops[backActive].end).catch(() => false);
+        if (okLoop) setActiveLoop(backActive);
+      }
       const len = mostCommonBarLength(data);
-      patchItem(activeId, (it) => ({ ...it, trackInfo: { ...it.trackInfo, timeSignature: `${len}/4` } }));
+      patchItem(activeId, (it) => ({
+        ...it,
+        trackInfo: {
+          ...it.trackInfo,
+          timeSignature: `${len}/4`,
+          ...(fresh ? { originalBpm: Math.round(fresh.songBpm), originalBpmExact: Math.round(fresh.songBpm * 10) / 10, currentBpm: Math.round(fresh.songBpm * it.speed) } : {}),
+        },
+      }));
     },
     [ready, activeId, patchItem],
   );
@@ -781,17 +1311,35 @@ export function usePlayer() {
   );
 
   const updateTrackMeta = useCallback(
-    (id: string, meta: { artist: string; title: string; cover: string }) => {
-      patchItem(id, (it) => ({ ...it, artist: meta.artist.trim() || undefined, title: meta.title.trim() || undefined, cover: meta.cover || undefined }));
+    (id: string, meta: { artist: string; title: string; cover: string }, opts?: { coverRemoved?: boolean }) => {
+      // what the person saved is theirs now: the automatic marks go, and the search does not overwrite it
+      patchItem(id, (it) => ({
+        ...it, artist: meta.artist.trim() || undefined, title: meta.title.trim() || undefined, cover: meta.cover || undefined,
+        autoFilled: undefined, suggestion: undefined, lookupTried: true,
+        coverDeclined: meta.cover ? false : opts?.coverRemoved ? true : it.coverDeclined,
+      }));
     },
     [patchItem],
   );
+  // cancels what the automatic recognition filled in, and keeps it from doing it again for this track
+  const undoAutoRecognition = useCallback((id: string) => {
+    patchItem(id, (it) => ({
+      ...it,
+      artist: it.autoFilled?.text ? undefined : it.artist,
+      title: it.autoFilled?.text ? undefined : it.title,
+      cover: it.autoFilled?.cover ? undefined : it.cover,
+      autoFilled: undefined, suggestion: undefined, lookupDeclined: true, lookupTried: true,
+    }));
+  }, [patchItem]);
 
-  const activeIndex = playlist.findIndex((p) => p.id === activeId);
-  const hasNext = activeIndex >= 0 && activeIndex + 1 < playlist.length;
+  // "next" and "back" go along the list that is shown: the chosen tag in its own order, or the whole playlist (also when the playing track is not in the tag)
+  const queueOf = (id: string | null) => (viewListRef.current.some((p) => p.id === id) ? viewListRef.current : playlistRef.current);
+  const queue = viewList.some((p) => p.id === activeId) ? viewList : playlist;
+  const activeIndex = queue.findIndex((p) => p.id === activeId);
+  const hasNext = activeIndex >= 0 && activeIndex + 1 < queue.length;
   const hasPrev = activeIndex > 0;
   const playNext = useCallback(() => {
-    const list = playlistRef.current;
+    const list = queueOf(activeId);
     const i = list.findIndex((p) => p.id === activeId);
     if (i < 0 || i + 1 >= list.length) return;
     if (snap?.playing) autoPlayId.current = list[i + 1].id;
@@ -799,7 +1347,7 @@ export function usePlayer() {
   }, [activeId, snap?.playing, selectTrack]);
   /** like a normal player: after the first seconds "back" goes to the start of the song, otherwise to the previous track */
   const skipBack = useCallback(() => {
-    const list = playlistRef.current;
+    const list = queueOf(activeId);
     const i = list.findIndex((p) => p.id === activeId);
     const pos = snap?.position ?? 0;
     if (pos > 2 * Math.max(0.25, snap?.speed ?? 1) || i <= 0) { void restart(); return; }
@@ -825,7 +1373,7 @@ export function usePlayer() {
         return;
       }
       if (mode === "next") {
-        const list = playlistRef.current;
+        const list = queueOf(activeId);
         const i = list.findIndex((p) => p.id === activeId);
         const nxt = i >= 0 && i + 1 < list.length ? list[i + 1] : null;
         if (nxt) {
@@ -872,6 +1420,7 @@ export function usePlayer() {
     setMeterMode: (preset: number) => setMeterMode(preset + ((activeItem?.meterMode ?? 0) >= 10 ? 10 : 0)),   // keeps the "halve" choice
     setHalveTempo,
     updateTrackMeta,
+    undoAutoRecognition,
     hasNext,
     hasPrev,
     playNext,
@@ -903,6 +1452,8 @@ export function usePlayer() {
     stemPreset,
     clickSound,
     setClickSound,
+    clickSub,
+    setClickSubdivision,
     playMode,
     setPlayMode,
     metronomeConfig,
@@ -917,6 +1468,8 @@ export function usePlayer() {
     selectedLoop,
     setSelectedLoop,
     addLoop,
+    loopChoice,
+    resolveLoopChoice,
     removeLoop,
     updateLoop,
     activateLoop,
@@ -931,6 +1484,20 @@ export function usePlayer() {
     selectTrack,
     removeTrack,
     reorderTracks,
+    viewList,
+    tagView: activeTagView,
+    setTagView,
+    reorderInTag,
+    listForTag,
+    reloadTrack,
+    dupAsk,
+    answerDup,
+    tags,
+    createTag,
+    renameTag,
+    deleteTag,
+    toggleItemTag,
+    addTagToItem,
     openFilesDialog,
   };
 }

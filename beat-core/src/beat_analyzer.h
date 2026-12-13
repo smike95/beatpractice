@@ -31,6 +31,12 @@ struct AnalyzerConfig {
     bool   localTempo = true;
     double localWindowSec = 12.0;        // length of the window in which the local beat period is measured
     double localHopSec = 2.0;            // distance between measurements
+    // A stretch whose strongest rhythm sits at a simple ratio to the tempo before it (2, 3/2, 4/3, 3/4, 2/3, 1/2, 3, 1/3) is a drum pattern, a
+    // syncopation or a fill played against the same beat, not a change of tempo: it keeps the tempo before it. A real change of tempo
+    // (a slow-down, a lift by a tone or two) is almost never at such a ratio.
+    bool   localFoldRatios = true;
+    double localFoldTolerance = 0.05;
+    double localFoldKeepShare = 0.25;    // ...and only while the tempo before is still visible in the window (its autocorrelation is at least this share of the best peak); a real step leaves no trace of the old tempo    // how close (natural-log units, ~5 %) to a simple ratio counts as that ratio
     double localSteadyTolerance = 0.06;  // if every window is within this share of the global period, the tempo is treated as steady
     // A window where the network is unsure (its autocorrelation is much weaker than in most of the song, e.g. a drum roll in the
     // intro) is not trusted with a tempo of its own: it takes the period of the nearest trustworthy window, and the beat chain
@@ -40,8 +46,13 @@ struct AnalyzerConfig {
     double weakDownbeatTrust = 0.3;      // in unreliable stretches the downbeat evidence is pulled towards "no information" by this share
 
     // ---- tempo correction ----
-    // 2 = the network followed the half-beats (twice the real tempo, e.g. 210 instead of 105): keep every second beat.
-    int tempoDivide = 1;
+    // 0 = automatic (default): a fast grid (>= autoHalveMinBpm) is also tried with every second beat kept, and the reading that
+    //     explains the downbeats better (and has the more usual tempo) wins. 2 = always keep every second beat (manual "divide by two").
+    int tempoDivide = 0;
+    double autoHalveMinBpm = 140.0;      // below this tempo halving is never considered
+    double tempoPriorCenterBpm = 115.0;  // the most usual tempo; a log-normal prior around it separates 105 from 210 when the downbeats cannot
+    double tempoPriorSigma = 0.45;       // spread of that prior (natural-log units)
+    double tempoPriorWeight = 8.0;       // how many log-likelihood units a full prior unit is worth (per song)
 
     // ---- bar structure ----
     std::vector<int> barLengths = {3, 4, 5, 6, 7};   // allowed bar lengths in beats

@@ -35,6 +35,8 @@ export interface AudioTrackInfo {
   duration: number;
   originalBpm: number; // tempo of the song as found by the analyzer (whole number, for comparisons)
   originalBpmExact?: number; // the same, to tenths, for display
+  bpmMin?: number; // the lowest and the highest tempo among the sections of the song (to tenths); shown as a range
+  bpmMax?: number;
   currentBpm: number; // tempo at the current speed
   timeSignature: TimeSignature;
 }
@@ -47,13 +49,27 @@ export interface PlaylistItem {
   speed: number; // playback ratio remembered for this track
   loops: LoopSlot[]; // up to 3 training loops
   activeLoop: number | null; // index of the loop that is switched on
+  modeLoops?: Record<string, { loops: LoopSlot[]; activeLoop: number | null }>; // the loops made under each meter mode: they come back when the mode is chosen again
   meterMode?: number; // 0 automatic, 1 sensitive, 2 strict (3 and 4 beats only)
   artist?: string; // set by the user
   title?: string;
   cover?: string; // small picture as a data URL
+  lookupTried?: boolean; // the artist, title and cover were looked up from the file name (the search got its answers)
+  autoFilled?: { text?: boolean; cover?: boolean }; // what the automatic recognition filled in; the person can cancel it until they edit the track themselves
+  suggestion?: { artist?: string; title?: string; cover?: string }; // what the search found when the name in the database was not the file name word for word: NOT applied, offered in the dialog (the "Auto" mark)
+  lookupDeclined?: boolean; // the person cancelled the automatic recognition: never fill this track automatically again
+  coverDeclined?: boolean; // the person removed the cover on purpose: no automatic cover search for this track
   stemMix?: StemMix; // levels of the separated parts for this track
   stemsOn?: boolean; // the separated parts are what is played
+  tags?: string[]; // ids of the tags of this track (see PlaylistTag)
+  hasStems?: boolean; // the parts of the song are separated (known after the track was opened with them, or from a library)
   addedAt: number;
+}
+
+/** A tag that can be given to tracks of the playlist; deleting it removes it from every track. */
+export interface PlaylistTag {
+  id: string;
+  name: string;
 }
 
 export type ThemeMode = "dark" | "light" | "system";
@@ -79,10 +95,20 @@ export function barsText(n: number, lang: "uk" | "en"): string {
   return `${n} ${word}`;
 }
 
+/** "Кожен прохід", "Кожні 3 проходи", "Кожні 5 проходів" (nominative, Ukrainian plural rules); "Every pass" / "Every 3 passes". `what` is appended: "циклу" / "треку", "loop" / "track". */
+export function everyPassesText(n: number, what: "loop" | "track", lang: "uk" | "en"): string {
+  if (lang === "en") return n === 1 ? `Every ${what} pass` : `Every ${n} ${what} passes`;
+  const m10 = n % 10, m100 = n % 100;
+  const of = what === "loop" ? "циклу" : "треку";
+  if (n === 1) return `Кожен прохід ${of}`;
+  const word = m10 === 1 && m100 !== 11 ? "прохід" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "проходи" : "проходів";
+  return `Кожні ${n} ${word} ${of}`;
+}
+
 /** Every loop has its own colour everywhere in the interface (list, waveform). */
 const LOOP_PALETTE = [
-  { light: "#0284c7", dark: "#38bdf8" },   // blue
-  { light: "#7c3aed", dark: "#a78bfa" },   // violet
+  { light: "#007aff", dark: "#409cff" },   // blue
+  { light: "#af52de", dark: "#ca78f6" },   // violet
   { light: "#d97706", dark: "#fbbf24" },   // amber
   { light: "#059669", dark: "#34d399" },   // green
   { light: "#db2777", dark: "#f472b6" },   // pink
@@ -92,11 +118,11 @@ export function loopColor(index: number, isDark: boolean): { solid: string; fill
   const p = LOOP_PALETTE[((index % LOOP_PALETTE.length) + LOOP_PALETTE.length) % LOOP_PALETTE.length];
   const solid = isDark ? p.dark : p.light;
   const r = parseInt(solid.slice(1, 3), 16), g = parseInt(solid.slice(3, 5), 16), b = parseInt(solid.slice(5, 7), 16);
-  return { solid, fill: `rgba(${r},${g},${b},0.14)`, fillStrong: `rgba(${r},${g},${b},0.30)`, text: isDark ? "#0f172a" : "#ffffff" };
+  return { solid, fill: `rgba(${r},${g},${b},0.14)`, fillStrong: `rgba(${r},${g},${b},0.30)`, text: isDark ? "#1d1d1f" : "#ffffff" };
 }
 
 /** Names of the metronome sounds, in the order of the core: [Ukrainian, English]. */
 export const CLICK_SOUND_NAMES: Array<[string, string]> = [
-  ["Класичний", "Classic"], ["Дерев'яний блок", "Wood block"], ["Хай-хет", "Hi-hat"],
+  ["Класичний", "Classic"], ["Дерев’яний блок", "Wood block"], ["Хай-хет", "Hi-hat"],
   ["Рім-клік", "Rim click"], ["Ковбел", "Cowbell"], ["Електронний біп", "Electronic beep"],
 ];

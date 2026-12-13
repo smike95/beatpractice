@@ -29,6 +29,25 @@ uint64_t fnv1a(const std::string& path, uint64_t seed, uint64_t* sizeOut) {
     return h;
 }
 long fileSize(const std::string& p) { return bcpath::fileSize(p); }
+
+// The name of the song's file without folders and extension, made safe for a file name, at most 80 bytes (cut between UTF-8 characters).
+// The cache files begin with it, so one can tell which song a file belongs to.
+std::string readableStem(const std::string& path) {
+    size_t cut = path.find_last_of("/\\");
+    std::string n = cut == std::string::npos ? path : path.substr(cut + 1);
+    size_t dot = n.find_last_of('.');
+    if (dot != std::string::npos && dot > 0) n.resize(dot);
+    std::string o;
+    for (unsigned char c : n) {
+        if (c < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') o.push_back('_');
+        else o.push_back((char)c);
+    }
+    size_t b = o.find_first_not_of(' ');
+    o = b == std::string::npos ? std::string() : o.substr(b);
+    while (!o.empty() && (o.back() == ' ' || o.back() == '.')) o.pop_back();
+    if (o.size() > 80) { size_t k = 80; while (k > 0 && (((unsigned char)o[k]) & 0xC0) == 0x80) --k; o.resize(k); while (!o.empty() && (o.back() == ' ' || o.back() == '.')) o.pop_back(); }
+    return o;
+}
 }
 
 struct Player::Impl {
@@ -42,7 +61,7 @@ struct Player::Impl {
     // current engine; swapped atomically, the old one is deleted after the audio thread has surely left it
     std::atomic<PlaybackEngine*> engine{nullptr};
     // settings remembered so a newly opened song inherits them
-    std::atomic<double> speedS{1.0}; MetronomeSettings metS; std::atomic<float> volS{1.0f}; CountInSettings ciS; std::atomic<int> clickS{0};
+    std::atomic<double> speedS{1.0}; MetronomeSettings metS; std::atomic<float> volS{1.0f}; CountInSettings ciS; std::atomic<int> clickS{0}, subS{0};
 
     // ---- stems ----
     std::thread stemWorker;
@@ -384,7 +403,7 @@ struct Player::Impl {
             auto* e = new PlaybackEngine(kEngineRate);
             e->setSongPcm16(std::move(main16), T); e->setBeatMap(*bm);
             e->setSpeed(speedS); e->setSongVolume(volS);
-            e->setMetronome(metS); e->setCountIn(ciS); e->setClickSound(clickS);
+            e->setMetronome(metS); e->setCountIn(ciS); e->setClickSound(clickS); e->setClickSubdivision(subS);
             if (!startDevice()) { delete e; return fail("Cannot open the sound output device."); }
             if (hasTracks) {
                 e->setStemsPcm16(std::move(pkg->tracks));                  // moved in: no second copy of the sound
@@ -441,9 +460,22 @@ struct Player::Impl {
 
             const std::string melP = modelDir + "/mel_spectrogram.onnx", netP = modelDir + "/beat_this.onnx";
             uint64_t sz = 0; uint64_t key = fnv1a(path, (uint64_t)fileSize(netP) * 31 + 7, &sz);
-            char name[64]; std::snprintf(name, sizeof name, "%016llx_%llu.act", (unsigned long long)key, (unsigned long long)sz);
-            const std::string cacheFile = cacheDir + "/" + name;
-            { char b2[64]; std::snprintf(b2, sizeof b2, "%016llx_%llu", (unsigned long long)key, (unsigned long long)sz); cacheBase = cacheDir + "/" + b2; }
+            // cache files are named "<song name>__<key>_<size>": the name tells which song a file belongs to, the key and size still decide the match
+            char b2[64]; std::snprintf(b2, sizeof b2, "%016llx_%llu", (unsigned long long)key, (unsigned long long)sz);
+            const std::string stem = readableStem(path);
+            const std::string legacyBase = cacheDir + "/" + b2;                     // how the files were named before (no song name)
+            cacheBase = stem.empty() ? legacyBase : cacheDir + "/" + stem + "__" + b2;
+            const std::string cacheFile = cacheBase + ".act";
+            if (cacheBase != legacyBase) {   // files of an older version are renamed once (the analysis and the separated parts are not lost)
+                auto mv = [](const std::string& from, const std::string& to) {
+                    if (fileSize(from) > 0 && fileSize(to) == 0) { std::error_code ec; std::filesystem::rename(bcpath::make(from), bcpath::make(to), ec); }
+                };
+                mv(legacyBase + ".act", cacheFile);
+                for (const char* n : {"htdemucs_6s_fp16weights.onnx", "htdemucs_6s.onnx", "htdemucs_fp16weights.onnx", "htdemucs.onnx"}) {
+                    long ms = fileSize(modelDir + "/" + n);
+                    if (ms > 0) mv(legacyBase + "_" + std::to_string(ms) + ".stems", cacheBase + "_" + std::to_string(ms) + ".stems");
+                }
+            }
             Activations act;
             if (act.load(cacheFile)) { cached = true; }
             else {
@@ -462,7 +494,7 @@ struct Player::Impl {
             if (bm->beats.size() < 8) return fail("Could not find a steady beat in this song.");
 
             e->setBeatMap(*bm);
-            e->setMetronome(metS); e->setCountIn(ciS); e->setClickSound(clickS);
+            e->setMetronome(metS); e->setCountIn(ciS); e->setClickSound(clickS); e->setClickSubdivision(subS);
             { std::lock_guard<std::mutex> l(mu); map = bm; }
             earlyPublished = false;
             prog = 1.f; state = (int)PlayerState::Ready;
@@ -541,6 +573,7 @@ void Player::setSongVolume(float v) { impl_->volS = v; if (auto* e = impl_->engi
 void Player::setCountIn(const CountInSettings& s) { impl_->ciS = s; if (auto* e = impl_->engine.load()) e->setCountIn(s); }
 bool Player::isCountingIn() const { WITH_ENGINE(e->isCountingIn(), false); }
 bool Player::countInBeat(int* beat, int* total) const { WITH_ENGINE(e->countInBeat(beat, total), false); }
+void Player::setClickSubdivision(int mode) { impl_->subS = mode; if (auto* e = impl_->engine.load()) e->setClickSubdivision(mode); }
 void Player::setClickSound(int id) { impl_->clickS = id; if (auto* e = impl_->engine.load()) e->setClickSound(id); }
 bool Player::setLoop(double a, double b) { WITH_ENGINE(e->setLoop(a, b), false); }
 void Player::clearLoop() { if (auto* e = impl_->engine.load()) e->clearLoop(); }
@@ -621,7 +654,7 @@ void Player::setStandaloneClick(bool on, double bpm, int beats, bool accent, flo
     if (!e) {                                    // no song yet: an empty engine only to make the clicks
         if (!on) return;
         auto* ne = new PlaybackEngine(kEngineRate);
-        ne->setClickSound(sound);
+        ne->setClickSound(sound); ne->setClickSubdivision(m.subS);
         if (!m.startDevice()) { delete ne; return; }
         PlaybackEngine* none = nullptr;
         if (!m.engine.compare_exchange_strong(none, ne)) delete ne;

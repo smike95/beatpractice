@@ -1,7 +1,9 @@
+import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Bookmark, LocateFixed, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Trash2 } from "lucide-react";
 import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
+import { useAccentRgb } from "../utils/accent";
 import { TempoSection } from "../utils/sections";
 
 type Lang = "uk" | "en";
@@ -27,6 +29,7 @@ interface Props {
   stemGains?: number[];
   onSeek: (t: number) => void;
   onDragLoop: (start: number, end: number) => void;
+  onUpdateLoop?: (idx: number, slot: LoopSlot) => void;   // a loop edge was moved with its handle
   maxLoops: number;                       // dragging makes a new loop while there is room for one
   onRemoveLoop: (index: number) => void;
   onJumpBar: (dir: -1 | 1) => void;
@@ -49,7 +52,7 @@ function fmt(t: number): string {
 }
 
 /** index of the last element <= t, or -1 */
-function lastLE(arr: number[], t: number): number {
+export function lastLE(arr: number[], t: number): number {
   let lo = 0;
   let hi = arr.length - 1;
   let ans = -1;
@@ -63,7 +66,7 @@ function lastLE(arr: number[], t: number): number {
   return ans;
 }
 
-function useWidth(ref: React.RefObject<HTMLElement | null>): number {
+export function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [w, setW] = useState(0);
   useEffect(() => {
     const el = ref.current;
@@ -76,7 +79,7 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   return w;
 }
 
-function prepCanvas(cv: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
+export function prepCanvas(cv: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
   const dpr = window.devicePixelRatio || 1;
   const pw = Math.round(w * dpr);
   const ph = Math.round(h * dpr);
@@ -91,7 +94,7 @@ function prepCanvas(cv: HTMLCanvasElement, w: number, h: number): CanvasRenderin
   return ctx;
 }
 
-function drawPeaks(
+export function drawPeaks(
   ctx: CanvasRenderingContext2D,
   peaks: number[],
   w: number,
@@ -119,12 +122,12 @@ function drawPeaks(
 export function Waveform(props: Props) {
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
   const { stemPeaks, stemGains } = props;
-  const { onSeek, onDragLoop, onJumpBar, maxLoops, onRemoveLoop } = props;
+  const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop } = props;
   const sp = speed > 0 ? speed : 1;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
 
   const [zoom, setZoom] = useState(1);
-  const [viewStart, setViewStart] = useState(0);
+  const [viewStartS, setViewStart] = useState(0);   // the window start as stored; `viewStart` below is the one actually drawn
   const [follow, setFollow] = useState(true);
   const [dragSel, setDragSel] = useState<{ a: number; b: number } | null>(null);
 
@@ -145,13 +148,25 @@ export function Waveform(props: Props) {
     [duration, zoom],
   );
 
+  // While following, the window start is computed from the playhead in the same render (not one frame later through an effect):
+  // otherwise the playhead and the waveform move in separate frames and the playhead visibly twitches at high zoom.
+  // The start is also rounded to whole device pixels, so the waveform does not shimmer between sub-pixel positions.
+  const followsPlayhead = zoom > 1 && duration > 0 && follow && !(loop.active && loop.end > loop.start && loop.end - loop.start <= viewDur);
+  let viewStart = viewStartS;
+  if (followsPlayhead) {
+    const raw = clampStart(position - viewDur / 2);
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    const pxPerSec = (Math.max(1, mainW) * dpr) / viewDur;
+    viewStart = clampStart(Math.round(raw * pxPerSec) / pxPerSec);
+  }
+
   // Follow mode (zoomed in): the playhead moves to the middle of the window, then stays
   // in the middle while the waveform scrolls; once the end of the waveform reaches the
   // right edge the waveform stops and the playhead moves on to the end.
   useEffect(() => {
     if (duration <= 0) return;
     if (zoom === 1) {
-      if (viewStart !== 0) setViewStart(0);
+      if (viewStartS !== 0) setViewStart(0);
       if (!follow) setFollow(true);
       return;
     }
@@ -159,13 +174,13 @@ export function Waveform(props: Props) {
     // A loop that fits into the window: the waveform stands still, only the playhead moves.
     // (If the loop is not in view yet, the window is placed once so that it is centred on the loop.)
     if (loop.active && loop.end > loop.start && loop.end - loop.start <= viewDur) {
-      if (loop.start < viewStart - 1e-6 || loop.end > viewStart + viewDur + 1e-6) {
+      if (loop.start < viewStartS - 1e-6 || loop.end > viewStartS + viewDur + 1e-6) {
         setViewStart(clampStart((loop.start + loop.end) / 2 - viewDur / 2));
       }
       return;
     }
     const target = clampStart(position - viewDur / 2);
-    if (Math.abs(target - viewStart) > 1e-6) setViewStart(target);
+    if (Math.abs(target - viewStartS) > 1e-6) setViewStart(target);
   }, [position, zoom, duration, follow, loop.active, loop.start, loop.end]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- horizontal scrollbar under the waveform (manual scrolling) ----
@@ -227,24 +242,25 @@ export function Waveform(props: Props) {
     return () => el.removeEventListener("wheel", h);
   }, []);
 
+  const accent = useAccentRgb(isDark);   // "r g b" of the chosen accent
   const colors = useMemo(
     () => ({
-      wave: isDark ? "#475569" : "#b4c2d3",
-      waveDone: isDark ? "#64748b" : "#94a3b8",
+      wave: isDark ? "#48484a" : "#c7c7cc",
+      waveDone: isDark ? "#6e6e73" : "#8e8e93",
       // when some parts are off: the whole song is drawn dim, the parts that are heard are drawn brighter over it
-      waveDim: isDark ? "#2f3b4d" : "#dfe6ee",
-      waveLive: isDark ? "#9fb0c8" : "#53677f",
-      bar: isDark ? "rgba(167,139,250,0.60)" : "rgba(2,132,199,0.55)",
+      waveDim: isDark ? "#48484a" : "#e5e5ea",
+      waveLive: isDark ? "#aeaeb2" : "#6e6e73",
+      bar: `rgb(${accent} / ${isDark ? 0.6 : 0.55})`,
       beat: isDark ? "rgba(148,163,184,0.25)" : "rgba(100,116,139,0.22)",
-      label: isDark ? "#94a3b8" : "#475569",
-      loop: isDark ? "rgba(167,139,250,0.32)" : "rgba(2,132,199,0.24)",
+      label: isDark ? "#8e8e93" : "#48484a",
+      loop: `rgb(${accent} / ${isDark ? 0.32 : 0.24})`,
       dim: isDark ? "rgba(2,6,23,0.50)" : "rgba(15,23,42,0.16)",
-      loopText: isDark ? "#0f172a" : "#ffffff",
-      loopEdge: isDark ? "#a78bfa" : "#0284c7",
+      loopText: isDark ? "#1d1d1f" : "#ffffff",
+      loopEdge: `rgb(${accent})`,
       play: "#e11d48",
       ruler: isDark ? "rgba(15,23,42,0.55)" : "rgba(241,245,249,0.9)",
     }),
-    [isDark],
+    [isDark, accent],
   );
   // The part of the song that is really heard. Peaks of a mix cannot be added exactly, so the loudness of the parts that are on is compared
   // with the loudness of all parts (as the square root of the sum of squares, a good estimate for unrelated sounds) and the real overview of the song is
@@ -305,7 +321,7 @@ export function Waveform(props: Props) {
       ctx.strokeRect(xOf(l.start) + 0.5, RULER_H + 1.5, Math.max(2, xOf(l.end) - xOf(l.start)) - 1, MAIN_H - RULER_H - 3);
       ctx.restore();
       ctx.fillStyle = lc.solid;
-      ctx.font = "bold 15px Menlo, monospace";
+      ctx.font = "bold 16px 'Jura Tabular', Jura, system-ui, sans-serif";
       ctx.fillText(`${i + 1}`, xOf(l.start) + 6, MAIN_H - 9);
     });
     if (dragSel) {
@@ -343,7 +359,7 @@ export function Waveform(props: Props) {
     const pxPerBar = w / visBars;
     const steps = [1, 2, 4, 5, 8, 10, 16, 20, 25, 50, 100, 200];
     const step = steps.find((s) => pxPerBar * s >= 52) ?? 200;
-    ctx.font = "15px Menlo, monospace";
+    ctx.font = "16px 'Jura Tabular', Jura, system-ui, sans-serif";
     ctx.textBaseline = "middle";
     const b0 = Math.max(0, lastLE(barTimes, t0));
     for (let b = b0; b < barTimes.length && barTimes[b] <= t1; b++) {
@@ -357,19 +373,61 @@ export function Waveform(props: Props) {
       }
     }
 
-    // active loop: coloured band in the ruler with its number, thick edges and a bottom bar
-    if (act) {
-      const x0 = xOf(act.start), x1 = xOf(act.end);
-      const ac = loopColor(activeLoop ?? 0, isDark);
-      ctx.fillStyle = ac.solid;
-      ctx.fillRect(x0, 0, Math.max(2, x1 - x0), RULER_H);
-      ctx.fillRect(x0 - 1, RULER_H, 4, MAIN_H - RULER_H);
-      ctx.fillRect(x1 - 3, RULER_H, 4, MAIN_H - RULER_H);
-      ctx.fillRect(x0, MAIN_H - 4, Math.max(2, x1 - x0), 4);
-      ctx.fillStyle = ac.text;
-      ctx.font = "bold 15px Menlo, monospace";
-      ctx.textBaseline = "middle";
-      ctx.fillText(loopLabel(loops[activeLoop ?? 0], activeLoop ?? 0, lang), Math.max(x0, 0) + 8, RULER_H / 2 + 1);
+    // the name of EVERY loop in the ruler (the active one in the solid colour, the others tinted). The name sits inside its loop when it fits;
+    // otherwise the band continues past the loop's end, and when that would run into the next loop the whole label moves to the left,
+    // so it never covers another loop. The active loop also gets thick edges and a bottom bar.
+    ctx.font = "bold 16px 'Jura Tabular', Jura, system-ui, sans-serif";
+    ctx.textBaseline = "middle";
+    const PAD = 8, GAP = 4;
+    const rulerBase = getComputedStyle(document.documentElement).getPropertyValue("--c-canvas").trim() || "28 28 30";
+    const order = loops.map((_, i) => i).filter((i) => i !== activeLoop);
+    if (activeLoop !== null && loops[activeLoop]) order.push(activeLoop);   // the active loop is drawn last, on top
+    for (const i of order) {
+      const l = loops[i];
+      const x0 = xOf(l.start), x1 = xOf(l.end);
+      if (x1 < 0 || x0 > w) continue;                                       // the loop is out of the view
+      const isAct = i === activeLoop;
+      const c = loopColor(i, isDark);
+      const vx0 = Math.max(0, x0), vx1 = Math.min(w, x1);
+      const name = loopLabel(l, i, lang);
+      const need = ctx.measureText(name).width + PAD * 2;
+      let left = vx0, right = vx1, shown = name;
+      if (need > vx1 - vx0) {
+        let nextX = Infinity, prevX = 0;
+        loops.forEach((o, j) => {
+          if (j === i) return;
+          if (o.start > l.start + 1e-6) nextX = Math.min(nextX, xOf(o.start));
+          else prevX = Math.max(prevX, Math.min(xOf(o.end), x0));
+        });
+        // the free stretch of the ruler around this loop: between the end of the previous loop and the start of the next one
+        const lo = Math.max(0, prevX + GAP), hi = Math.min(w, nextX - GAP);
+        if (hi - lo >= need) { left = Math.min(Math.max(vx0, lo), hi - need); right = left + need; }   // fits: as near to its own start as possible, moved left if the next loop is in the way
+        else if (hi - lo > 24) { left = lo; right = hi; }                                              // no room for the whole name: use all the room and shorten it
+        else { left = vx0; right = Math.max(vx1, vx0 + 24); }
+        if (right - left < need) {
+          let t = name;
+          while (t.length > 1 && ctx.measureText(t + "…").width + PAD * 2 > right - left) t = t.slice(0, -1);
+          shown = t + "…";
+        }
+      }
+      if (!isAct) {                                                             // an opaque base under the tint: the bar numbers must not show through a name
+        ctx.fillStyle = `rgb(${rulerBase})`;
+        ctx.fillRect(left, 0, Math.max(0, right - left), RULER_H);
+        ctx.fillRect(vx0, 0, Math.max(2, vx1 - vx0), RULER_H);
+      }
+      ctx.fillStyle = isAct ? c.solid : c.fillStrong;
+      ctx.beginPath();                                                          // band and label as one shape: no double tint where they overlap
+      ctx.rect(vx0, 0, Math.max(2, vx1 - vx0), RULER_H);
+      ctx.rect(left, 0, Math.max(0, right - left), RULER_H);
+      ctx.fill();
+      ctx.fillStyle = isAct ? c.text : c.solid;
+      ctx.fillText(shown, left + PAD, RULER_H / 2 + 1);
+      if (isAct) {
+        ctx.fillStyle = c.solid;
+        ctx.fillRect(x0 - 1, RULER_H, 4, MAIN_H - RULER_H);
+        ctx.fillRect(x1 - 3, RULER_H, 4, MAIN_H - RULER_H);
+        ctx.fillRect(x0, MAIN_H - 4, Math.max(2, x1 - x0), 4);
+      }
     }
 
     // playhead
@@ -390,7 +448,7 @@ export function Waveform(props: Props) {
       // how many bars are selected now
       const nBars = Math.max(1, lastLE(barTimes, b - 0.001) - lastLE(barTimes, a + 0.001) + 1);
       const txt = barsText(nBars, lang);
-      ctx.font = "bold 15px Menlo, monospace";
+      ctx.font = "bold 16px 'Jura Tabular', Jura, system-ui, sans-serif";
       const tw = ctx.measureText(txt).width + 16;
       const cx = Math.min(w - tw / 2 - 2, Math.max(tw / 2 + 2, (xOf(a) + xOf(b)) / 2));
       ctx.fillStyle = dc.solid;
@@ -446,6 +504,50 @@ export function Waveform(props: Props) {
     return [start, end];
   };
 
+  // ---- handles on the loop edges: drag to move an edge to another bar line --------------------------
+  const [edgeDrag, setEdgeDrag] = useState<{ idx: number; edge: "start" | "end"; t: number } | null>(null);
+  const edgeRef = useRef<{ idx: number; edge: "start" | "end"; t: number; pid: number } | null>(null);
+  const barLines = useMemo(() => {
+    const out = barTimes.filter((t) => t < duration - 1e-6);
+    out.push(duration);
+    return out;
+  }, [barTimes, duration]);
+  const nearestLine = (t: number): number => {          // index into barLines of the bar line closest to t
+    let best = 0;
+    for (let i = 1; i < barLines.length; i++) if (Math.abs(barLines[i] - t) < Math.abs(barLines[best] - t)) best = i;
+    return best;
+  };
+  const edgeTarget = (idx: number, edge: "start" | "end", t: number): number => {   // snapped edge time that keeps the loop at least one bar long
+    const l = loops[idx];
+    let k = nearestLine(t);
+    if (edge === "start") k = Math.min(k, nearestLine(l.end) - 1);
+    else k = Math.max(k, nearestLine(l.start) + 1);
+    k = Math.min(barLines.length - 1, Math.max(0, k));
+    return barLines[k];
+  };
+  const onEdgeDown = (e: React.PointerEvent, idx: number, edge: "start" | "end") => {
+    if (barLines.length < 2) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const t = loops[idx][edge];
+    edgeRef.current = { idx, edge, t, pid: e.pointerId };
+    setEdgeDrag({ idx, edge, t });
+  };
+  const onEdgeMove = (e: React.PointerEvent) => {
+    const d = edgeRef.current;
+    if (!d || d.pid !== e.pointerId) return;
+    const t = edgeTarget(d.idx, d.edge, timeAt(e.clientX));
+    if (t !== d.t) { d.t = t; setEdgeDrag({ idx: d.idx, edge: d.edge, t }); }
+  };
+  const onEdgeUp = (e: React.PointerEvent) => {
+    const d = edgeRef.current;
+    if (!d || d.pid !== e.pointerId) return;
+    edgeRef.current = null;
+    setEdgeDrag(null);
+    const l = loops[d.idx];
+    if (l && d.t !== l[d.edge] && onUpdateLoop) onUpdateLoop(d.idx, { ...l, [d.edge]: d.t });
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (!song) return;
     (e.target as Element).setPointerCapture(e.pointerId);
@@ -480,70 +582,37 @@ export function Waveform(props: Props) {
   const barIdx = barTimes.length > 0 ? Math.max(0, lastLE(barTimes, position)) : 0;
   const totalBars = barTimes.length;
   const btn =
-    "h-8 w-24 inline-flex items-center justify-center text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
+    "h-8 px-2.5 inline-flex items-center justify-center text-center text-xs font-bold rounded-lg bg-control hover:bg-control-hover text-ink-2 border border-outline transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed";
 
   return (
-    <div className="mt-3.5 rounded-2xl border border-slate-800 bg-slate-900 p-3 sm:p-4 space-y-3">
+    <div className="mt-3.5 rounded-2xl border border-line bg-surface p-3 sm:p-4 space-y-3">
       {/* clock, bar navigation, zoom */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2 shrink-0">
-          <span className="text-2xl font-black font-mono text-slate-100 tabular-nums">{fmt(position / sp)}</span>
-          <span className="text-xs font-mono text-slate-400">/ {fmt(duration / sp)}</span>
+          <span className="text-2xl font-black font-mono text-ink tabular-nums">{fmt(position / sp)}</span>
+          <span className="text-xs font-mono text-ink-3">/ {fmt(duration / sp)}</span>
         </div>
 
-        <div className="flex shrink-0 h-10 items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-1 select-none">
+        <div className="ml-auto flex shrink-0 h-10 items-center gap-1.5 bg-canvas border border-line rounded-xl px-1 select-none">
           <button className={btn} disabled={!song} onClick={() => onJumpBar(-1)} title={L("Такт назад (←)", "Previous bar (←)")}>
-            <span className="inline-flex items-center gap-1"><ChevronLeft className="w-6 h-6" />{L("Такт", "Bar")}</span>
+            <span className="inline-flex items-center justify-center gap-0.5"><ChevronLeft className="icon-sm" />{L("Такт", "Bar")}</span>
           </button>
-          <span className="px-2 text-xs text-slate-300 inline-flex items-center gap-1.5 whitespace-nowrap">
-            <Bookmark className="w-6 h-6 text-slate-400" />
-            {L("Такт", "Bar")} <strong className="font-mono text-slate-100">{totalBars ? barIdx + 1 : "—"}</strong>
-            <span className="text-slate-500">/ {totalBars || "—"}</span>
-            <span className="text-slate-500">•</span>
+          <span className="px-2 text-xs text-ink-2 inline-flex items-center gap-1.5 whitespace-nowrap">
+            {L("Такт", "Bar")} <strong className="font-mono text-ink">{totalBars ? barIdx + 1 : "—"}</strong>
+            <span className="text-ink-4">/ {totalBars || "—"}</span>
+            <span className="text-ink-4">•</span>
             <strong className="font-mono text-emerald-500">{song ? `${currentBeat + 1}/${beatsPerBar}` : "—"}</strong>
           </span>
           <button className={btn} disabled={!song} onClick={() => onJumpBar(1)} title={L("Такт вперед (→)", "Next bar (→)")}>
-            <span className="inline-flex items-center gap-1">{L("Такт", "Bar")}<ChevronRight className="w-6 h-6" /></span>
+            <span className="inline-flex items-center justify-center gap-0.5">{L("Такт", "Bar")}<ChevronRight className="icon-sm" /></span>
           </button>
-        </div>
-
-        <div className="flex shrink-0 h-10 items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-1 select-none">
-          <button
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            disabled={!song || zoom <= 1}
-            onClick={() => zoomStep(-1)}
-            title={L("Зменшити масштаб (Ctrl + колесо вниз)", "Zoom out (Ctrl + wheel down)")}
-            aria-label={L("Зменшити масштаб", "Zoom out")}
-          ><ZoomOut className="w-6 h-6" /></button>
-          <span className="text-xs text-slate-400 mr-1 whitespace-nowrap">{L("Масштаб", "Zoom")} <strong className="font-mono text-slate-100 inline-block w-10 text-left">×{zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}</strong></span>
-          {PRESET_ZOOMS.map((z) => (
-            <button
-              key={z}
-              disabled={!song}
-              onClick={() => changeZoom(z)}
-              className={`h-8 min-w-[3rem] px-2 inline-flex items-center justify-center text-xs font-bold rounded-lg border transition-colors cursor-pointer ${
-                Math.abs(zoom - z) < 0.01
-                  ? "bg-slate-700 text-white border-slate-500"
-                  : "bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700"
-              }`}
-            >
-              ×{z}
-            </button>
-          ))}
-          <button
-            className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-700 cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            disabled={!song || zoom >= ZOOM_MAX}
-            onClick={() => zoomStep(1)}
-            title={L("Збільшити масштаб (Ctrl + колесо вгору)", "Zoom in (Ctrl + wheel up)")}
-            aria-label={L("Збільшити масштаб", "Zoom in")}
-          ><ZoomIn className="w-6 h-6" /></button>
         </div>
       </div>
 
       {/* sections */}
-      {sections.length > 0 && (
-        <div className="flex items-center gap-2 flex-wrap rounded-xl bg-slate-950/60 border border-slate-800 px-3 py-2">
-          <span className="text-xs font-semibold text-slate-400">{L("Секції:", "Sections:")}</span>
+      {sections.length > 1 && (
+        <div className="flex items-center gap-2 flex-wrap rounded-xl bg-canvas/60 border border-line px-3 py-2">
+          <span className="text-xs font-semibold text-ink-3">{L("Секції:", "Sections:")}</span>
           {sections.map((s, i) => {
             const active = position >= s.startTime && position < s.endTime;
             return (
@@ -551,14 +620,14 @@ export function Waveform(props: Props) {
                 key={i}
                 onClick={() => onSeek(s.loopStart)}
                 title={`${L("Такти", "Bars")} ${s.firstBar}–${s.lastBar}, ${fmt(s.startTime / sp)}`}
-                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-2 border-[3px] cursor-pointer transition-colors bg-slate-800 text-slate-200 hover:bg-slate-700 ${
-                  active ? "border-amber-400" : "border-slate-700"
+                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-2 border-[3px] cursor-pointer transition-colors bg-control text-ink-2 hover:bg-control-hover ${
+                  active ? "border-accent" : "border-transparent"
                 }`}
               >
-                <span className="w-2 h-2 rounded-full bg-sky-500" />
-                <span>{sections.length === 1 ? L("Основний трек", "Main track") : `${L("Секція", "Section")} ${i + 1}`}</span>
+                <span className="w-2 h-2 rounded-full bg-accent" />
+                <span>{sections.length === 1 ? L("Весь трек", "Whole track") : `${L("Секція", "Section")} ${i + 1}`}</span>
                 <span className="font-mono text-xs opacity-80">{s.label}</span>
-                {s.bpm > 0 && <span className="font-mono text-xs text-amber-500">{Math.round(s.bpm)}</span>}
+                {s.bpm > 0 && <span className="font-mono text-xs text-accent-text">{Math.round(s.bpm)}</span>}
               </button>
             );
           })}
@@ -567,11 +636,11 @@ export function Waveform(props: Props) {
 
       {/* minimap */}
       <div>
-        <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-          <span>{L("Оглядова стрічка треку (Мінікарта):", "Track overview (minimap):")}</span>
-          <span className="font-mono">{totalBars ? `${totalBars} ${L("тактів", "bars")} (${fmt(duration / sp)})` : ""}</span>
+        <div className="flex items-center justify-between text-xs text-ink-3 mb-1">
+          <span>{L("Мінікарта треку", "Track minimap")}</span>
+          <span className="font-mono">{totalBars ? `${barsText(totalBars, lang)} (${fmt(duration / sp)})` : ""}</span>
         </div>
-        <div ref={miniBox} className="rounded-lg overflow-hidden bg-slate-950 border border-slate-800">
+        <div ref={miniBox} className="rounded-lg overflow-hidden bg-canvas border border-line">
           <canvas
             ref={miniRef}
             style={{ width: "100%", height: MINI_H, display: "block", cursor: "pointer" }}
@@ -585,7 +654,7 @@ export function Waveform(props: Props) {
       </div>
 
       {/* main waveform */}
-      <div ref={mainBox} className="rounded-lg overflow-hidden bg-slate-950 border border-slate-800 relative select-none">
+      <div ref={mainBox} className="rounded-lg overflow-hidden bg-canvas border border-line relative select-none">
         <canvas
           ref={mainRef}
           style={{ width: "100%", height: MAIN_H, display: "block", cursor: "crosshair", touchAction: "none" }}
@@ -612,19 +681,47 @@ export function Waveform(props: Props) {
             </button>
           );
         })}
+        {/* handles on both edges of every loop (and a preview of the span while an edge is dragged) */}
+        {song && duration > 0 && onUpdateLoop && loops.map((l, i) => {
+          const lc = loopColor(i, isDark);
+          const drag = edgeDrag && edgeDrag.idx === i ? edgeDrag : null;
+          const s0 = drag?.edge === "start" ? drag.t : l.start;
+          const e0 = drag?.edge === "end" ? drag.t : l.end;
+          const xs = ((s0 - viewStart) / viewDur) * mainW, xe = ((e0 - viewStart) / viewDur) * mainW;
+          const handle = (edge: "start" | "end", x: number) => {
+            if (x < -8 || x > mainW + 8) return null;
+            return (
+              <div key={`${i}-${edge}`} role="slider" aria-label={`${edge === "start" ? L("Початок циклу", "Loop start") : L("Кінець циклу", "Loop end")} ${loopLabel(l, i, lang)}`}
+                title={edge === "start" ? L("Потягніть, щоб змінити початок циклу", "Drag to move the start of the loop") : L("Потягніть, щоб змінити кінець циклу", "Drag to move the end of the loop")}
+                onPointerDown={(e) => onEdgeDown(e, i, edge)} onPointerMove={onEdgeMove} onPointerUp={onEdgeUp} onPointerCancel={onEdgeUp}
+                style={{ left: x - 9, top: RULER_H, height: MAIN_H - RULER_H, width: 18, cursor: "ew-resize", touchAction: "none" }}
+                className="absolute z-10 flex items-center justify-center group">
+                <span style={{ background: lc.solid, height: Math.min(44, MAIN_H - RULER_H - 8) }}
+                  className="block w-1.5 rounded-full shadow ring-1 ring-black/25 opacity-80 group-hover:opacity-100 group-hover:w-2" />
+              </div>
+            );
+          };
+          return (
+            <div key={`loop-handles-${i}`}>
+              {drag && <div style={{ left: Math.max(0, xs), width: Math.max(0, Math.min(mainW, xe) - Math.max(0, xs)), top: RULER_H, height: MAIN_H - RULER_H, background: lc.solid, opacity: 0.22 }} className="absolute pointer-events-none" />}
+              {handle("start", xs)}
+              {handle("end", xe)}
+            </div>
+          );
+        })}
         {song && zoom > 1 && !follow && (
           <button
             onClick={() => setFollow(true)}
-            title={L("Повернутися до позначки й слідкувати за нею", "Jump back to the playhead and follow it")}
-            className="absolute top-2 right-2 px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-2 border border-sky-400 bg-sky-700 hover:bg-sky-600 text-white shadow cursor-pointer"
+            title={L("Повернутися до поточної позиції й стежити за нею", "Jump back to the current position and follow it")}
+            className="absolute top-2 right-2 px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-2 border border-accent bg-accent hover:bg-accent-hover text-accent-on shadow cursor-pointer"
           >
             <LocateFixed className="w-6 h-6" />
-            {L("Слідкувати", "Follow")}
+            {L("Стежити", "Follow")}
           </button>
         )}
         {!song && (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">
-            {L("Хвиля з'явиться після аналізу треку", "The waveform appears after the track is analysed")}
+          <div className="absolute inset-0 flex items-center justify-center text-xs text-ink-4">
+            {L("Хвиля з’явиться після аналізу треку", "The waveform appears after the track is analysed")}
           </div>
         )}
       </div>
@@ -633,10 +730,32 @@ export function Waveform(props: Props) {
           <div style={{ width: `${zoom * 100}%`, height: 1 }} />
         </div>
       )}
-      <div className="text-xs text-slate-500 -mt-1.5">
-        {L("Клік — перемотати. Протягніть по хвилі — задати цикл по тактах.", "Click to seek. Drag across the waveform to set a bar loop.")}
+      <div className="flex flex-wrap items-center justify-end gap-2 -mt-1">
+        <InfoTip label={L("Підказка", "Hint")}>
+          {L("Клік по хвилі – перемотати. Протягніть по хвилі, щоб задати цикл по тактах.", "Click on the waveform to seek. Drag across it to set a bar loop.")}
+        </InfoTip>
+        <div className="flex shrink-0 h-8 items-center gap-1 bg-canvas border border-line rounded-lg px-1 select-none">
+          <button
+            className="h-6 w-6 flex items-center justify-center rounded-md text-ink-2 hover:text-ink hover:bg-control-hover cursor-pointer disabled:opacity-40 disabled:cursor-default"
+            disabled={!song || zoom <= 1} onClick={() => zoomStep(-1)}
+            title={L("Зменшити масштаб (Ctrl + колесо вниз)", "Zoom out (Ctrl + wheel down)")} aria-label={L("Зменшити масштаб", "Zoom out")}
+          ><ZoomOut className="icon-sm" /></button>
+          <span className="text-xs text-ink-3 mx-0.5 whitespace-nowrap">{L("Масштаб", "Zoom")} <strong className="font-mono text-ink inline-block w-9 text-left">×{zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}</strong></span>
+          {PRESET_ZOOMS.map((z) => (
+            <button
+              key={z} disabled={!song} onClick={() => changeZoom(z)}
+              className={`h-6 min-w-[2.25rem] px-1.5 inline-flex items-center justify-center text-xs font-bold rounded-md border transition-colors cursor-pointer ${
+                Math.abs(zoom - z) < 0.01 ? "bg-control-hover text-ink border-outline" : "bg-control text-ink-2 border-outline hover:bg-control-hover"
+              }`}
+            >×{z}</button>
+          ))}
+          <button
+            className="h-6 w-6 flex items-center justify-center rounded-md text-ink-2 hover:text-ink hover:bg-control-hover cursor-pointer disabled:opacity-40 disabled:cursor-default"
+            disabled={!song || zoom >= ZOOM_MAX} onClick={() => zoomStep(1)}
+            title={L("Збільшити масштаб (Ctrl + колесо вгору)", "Zoom in (Ctrl + wheel up)")} aria-label={L("Збільшити масштаб", "Zoom in")}
+          ><ZoomIn className="icon-sm" /></button>
+        </div>
       </div>
-
       {/* keep "playing" referenced so the header re-renders predictably */}
       <span className="hidden">{playing ? "▶" : "⏸"}</span>
     </div>

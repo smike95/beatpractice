@@ -5,7 +5,7 @@ import { core, type ExportStatus } from "../core";
 import { LoopSlot } from "../types";
 import { NAMES } from "./StemsPanel";
 import { getOwnerId } from "../utils/license";
-import { Modal, ModalHeader } from "./ui/Modal";
+import { ExportShell } from "./ui/ExportShell";
 import { btn } from "./ui/styles";
 
 type Lang = "uk" | "en";
@@ -26,8 +26,9 @@ export function PackDialog(props: {
   stemNames: string[];    // empty when the song has not been separated
   loops: LoopSlot[];
   onClose: () => void;
+  onBack?: () => void;   // back to the first step (the choice of what to export)
 }) {
-  const { lang, displayName, title, artist, duration, stemNames, loops, onClose } = props;
+  const { lang, displayName, title, artist, duration, stemNames, loops, onClose, onBack } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const nm = (n: string) => (NAMES[n] ?? [n, n])[lang === "en" ? 1 : 0];
   const hasStems = stemNames.length > 0;
@@ -36,7 +37,6 @@ export function PackDialog(props: {
   // merge mode: the group (0..3) of every part; by default the voice alone and everything else together
   const [group, setGroup] = useState<number[]>(() => stemNames.map((n) => (n === "vocals" ? 1 : 0)));
   const [groupNames, setGroupNames] = useState<string[]>(["", "", "", ""]);
-  const [withMix, setWithMix] = useState(false);
   const [raw, setSt] = useState<ExportStatus | null>(null);
   const [started, setStarted] = useState(false);
   const st = started || raw?.state === 1 ? raw : null;
@@ -66,7 +66,7 @@ export function PackDialog(props: {
     : mode === "merge" ? Array.from({ length: MAX_GROUPS }, (_, g) => stemNames.map((_, i) => i).filter((i) => group[i] === g)).filter((l) => l.length > 0)
     : [];
   const usedGroupIds = mode === "merge" ? Array.from({ length: MAX_GROUPS }, (_, g) => g).filter((g) => group.some((x, i) => x === g && i < stemNames.length)) : [];
-  const mixOn = mode === "together" || withMix;
+  const mixOn = true;   // the original track is always in the pack (its sound is exact and the pack plays "without parts" from it)
   const tracksCount = (mode === "together" ? 0 : groupLists.length) + (mixOn ? 1 : 0);
   const estMb = Math.round((tracksCount * duration * 44100 * 4 * 0.55) / 1048576);
   const bad = mode === "merge" && groupLists.length < 1;
@@ -97,7 +97,7 @@ export function PackDialog(props: {
         loops: loops.map((l) => `${l.start}|${l.end}|${(l.name ?? "").replace(/[|\n]/g, " ")}`).join("\n"),
         includeMix: mixOn,
       });
-      if (!ok) { setErr(L("Не вдалося почати збереження (триває інша операція або трек не готовий).", "Could not start (another operation is running or the track is not ready).")); return; }
+      if (!ok) { setErr(L("Не вдалося почати збереження: триває інша операція або трек ще не готовий.", "Could not start: another operation is running or the track is not ready yet.")); return; }
       startPolling();
     } catch (e) { setErr(String(e)); }
   };
@@ -109,42 +109,49 @@ export function PackDialog(props: {
 
   if (done) {
     return (
-      <Modal id="pack-dialog" width="lg" onClose={onClose}>
+      <ExportShell id="pack-dialog" title={<span className="inline-flex items-center gap-2"><Package className="w-6 h-6" />{L("Пакет BeatPractice", "BeatPractice pack")}</span>} onClose={onClose} closeLabel={L("Закрити", "Close")}
+        footer={<button id="btn-pack-close" className={btn.primary} onClick={onClose}>{L("Закрити", "Close")}</button>}>
           <p className="text-base font-bold text-emerald-600">{L("Пакет збережено", "The pack was saved")}</p>
           <p className="text-sm break-all">{outPath}</p>
-          {canShareSaved && <button id="btn-pack-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.beatpack$/i, ""))}>{L("Зберегти на пристрій / надіслати", "Save to the device / send")}</button>}
+          {canShareSaved && <button id="btn-pack-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.beatpack$/i, ""))}>{L("Зберегти або надіслати", "Save or send")}</button>}
           <p className="track-edit-label text-xs">{L("Скопіюйте цей файл на інший ваш пристрій і відкрийте його в програмі: аналіз і розділення там не потрібні.", "Copy this file to your other device and open it in the program: no analysis or separation is needed there.")}</p>
-          <div className="flex justify-end"><button id="btn-pack-close" className={btn.primary} onClick={onClose}>{L("Закрити", "Close")}</button></div>
-      </Modal>
+      </ExportShell>
     );
   }
 
   return (
-    <Modal id="pack-dialog" width="lg" onClose={close} closeOnEscape={false}>
-        <ModalHeader title={<span className="inline-flex items-center gap-2"><Package className="w-6 h-6" />{L("Зберегти пакет", "Save as a pack")}</span>} onClose={close} closeLabel={L("Закрити", "Close")} />
+    <ExportShell id="pack-dialog" title={<span className="inline-flex items-center gap-2"><Package className="w-6 h-6" />{L("Пакет BeatPractice", "BeatPractice pack")}</span>} onClose={close} closeLabel={L("Закрити", "Close")} closeOnEscape={false}
+      onBack={running ? undefined : onBack} backLabel={L("Назад", "Back")}
+      footer={running
+        ? <button className={btn.neutral} onClick={cancel}>{L("Скасувати", "Cancel")}</button>
+        : (
+          <button id="btn-pack-start" disabled={bad} className={btn.primary} onClick={begin}>
+            <Package className="icon-sm" />{L("Зберегти пакет…", "Save the pack…")}
+          </button>
+        )}>
         <p className="track-edit-label text-sm truncate" title={displayName}>{displayName}</p>
         <p className="track-edit-label text-xs">{L(
-          "Пакет містить трек, його ритм і партії. Його можна відкрити на слабкому пристрої, де трек не доведеться аналізувати й розділяти. Призначений для ваших власних пристроїв.",
-          "The pack holds the track, its rhythm and its parts. It opens on a weak device without analysing or separating. It is meant for your own devices.")}</p>
+          "Пакет – це трек разом із розпізнаним ритмом і партіями. Відкрийте його в BeatPractice на іншому пристрої, і нічого не доведеться аналізувати чи розділяти.",
+          "A pack is the track together with its analysed rhythm and parts. Open it in BeatPractice on another device and nothing has to be analysed or separated.")}</p>
 
-        <div className="space-y-1.5" role="radiogroup" aria-label={L("Як упакувати партії", "How to pack the parts")}>
+        <div className="space-y-1.5" role="radiogroup" aria-label={L("Партії в пакеті", "Parts in the pack")}>
           <div className="text-xs font-bold uppercase tracking-wide track-edit-label">{L("Партії", "Parts")}</div>
           {hasStems && (
             <label className={row}><input type="radio" name="pack-mode" className={chk} checked={mode === "separate"} disabled={running} onChange={() => setMode("separate")} />
               <span className="text-sm">{L("Усі окремо", "All separate")} <span className="track-edit-label text-xs">({stemNames.map(nm).join(", ")})</span></span></label>
           )}
           <label className={row}><input type="radio" name="pack-mode" className={chk} checked={mode === "together"} disabled={running} onChange={() => setMode("together")} />
-            <span className="text-sm">{L("Усі разом (лише пісня, без партій)", "All together (the song only, no parts)")}</span></label>
+            <span className="text-sm">{L("Тільки пісня з темпом", "Only the song with its tempo")}</span></label>
           {hasStems && (
             <label className={row}><input type="radio" name="pack-mode" className={chk} checked={mode === "merge"} disabled={running} onChange={() => setMode("merge")} />
-              <span className="text-sm">{L("Об'єднати деякі", "Merge some")}</span></label>
+              <span className="text-sm">{L("Об’єднати деякі", "Merge some of them")}</span></label>
           )}
           {!hasStems && <p className="track-edit-label text-xs">{L("Трек ще не розділено на партії: розділіть його в «Мікшері», щоб класти партії в пакет.", "The track is not split into parts yet: split it in the “Mixer” to put parts into the pack.")}</p>}
         </div>
 
         {mode === "merge" && (
           <div className="space-y-2 rounded-xl border track-edit-section p-3">
-            <p className="track-edit-label text-xs">{L("Оберіть для кожної партії групу. Партії однієї групи зіллються в одну доріжку.", "Choose a group for every part. Parts of one group are merged into one track.")}</p>
+            <p className="track-edit-label text-xs">{L("Для кожної партії оберіть групу: партії однієї групи об’єднаються в одну.", "Choose a group for every part: parts of one group are merged into one.")}</p>
             {stemNames.map((n, i) => (
               <div key={n + i} className="flex items-center justify-between gap-3">
                 <span className="text-sm">{nm(n)}</span>
@@ -160,39 +167,22 @@ export function PackDialog(props: {
                   <span className="shrink-0">{L("Група", "Group")} {g + 1}:</span>
                   <input type="text" maxLength={30} disabled={running} value={groupNames[g]} onChange={(e) => setGroupNames((a) => a.map((v, k) => (k === g ? e.target.value : v)))}
                     placeholder={stemNames.filter((_, i) => group[i] === g).map(nm).join(" + ")} aria-label={`${L("Назва групи", "Group name")} ${g + 1}`}
-                    className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-transparent border border-slate-600 text-sm" />
+                    className="flex-1 min-w-0 px-2 py-1 rounded-lg bg-transparent border border-outline text-sm" />
                 </label>
               ))}
             </div>
           </div>
         )}
 
-        {mode !== "together" && (
-          <label className={row}><input type="checkbox" className={chk} checked={withMix} disabled={running} onChange={(e) => setWithMix(e.target.checked)} />
-            <span className="text-sm">{L("Додати й оригінальний трек", "Also include the original track")} <span className="track-edit-label text-xs">({L("точніший звук оригіналу, файл більший", "exact original sound, bigger file")})</span></span></label>
-        )}
-        {mode !== "together" && !withMix && <p className="track-edit-label text-xs">{L("Без оригіналу відтворення «без партій» складається з усіх партій разом.", "Without the original, playing “without parts” is made of all the parts together.")}</p>}
-
         <p className="track-edit-label text-xs">{L(`Приблизний розмір файлу: ${estMb} МБ`, `Approximate file size: ${estMb} MB`)}{loops.length ? L(`. Цикли (${loops.length}) і їхні назви зберігаються в пакеті.`, `. The loops (${loops.length}) and their names are saved in the pack.`) : ""}</p>
 
         {running && (
           <div className="space-y-1">
             <div className="track-edit-label text-xs">{L("Збереження", "Saving")}: {pct}%</div>
-            <div className="h-2 rounded-full overflow-hidden track-edit-cover"><div className="h-full bg-sky-600 transition-all" style={{ width: `${pct}%` }} /></div>
+            <div className="h-2 rounded-full overflow-hidden track-edit-cover"><div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
           </div>
         )}
         {(st?.state === 3 || err) && <p role="alert" className="text-sm text-rose-600 break-words">{err || st?.error}</p>}
-
-        <div className="flex justify-end gap-2">
-          {running
-            ? <button className={btn.neutral} onClick={cancel}>{L("Скасувати", "Cancel")}</button>
-            : (<>
-                <button className={btn.neutral} onClick={close}>{L("Закрити", "Close")}</button>
-                <button id="btn-pack-start" disabled={bad} className={btn.primary} onClick={begin}>
-                  <Package className="w-4 h-4" />{L("Зберегти пакет…", "Save the pack…")}
-                </button>
-              </>)}
-        </div>
-    </Modal>
+    </ExportShell>
   );
 }
