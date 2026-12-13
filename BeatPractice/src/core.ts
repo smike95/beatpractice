@@ -36,6 +36,9 @@ export interface StemsInfo {
   names: string[]; // e.g. drums, bass, other, vocals (when ready)
 }
 
+/** Background analysis of another song: state 0 unknown, 1 queued, 2 running, 3 done, 4 failed. */
+export interface BgStatus { state: number; progress: number; error: string }
+
 export interface Caps {
   clickSounds: number; // 0 = the loaded core is too old to offer metronome sounds
   countInBeats: boolean;
@@ -120,6 +123,9 @@ export const core = {
   init: () => invoke<InitInfo>("core_init"),
   load: (dir: string) => invoke<void>("core_load", { dir }),
   openFile: (path: string) => invoke<boolean>("core_open_file", { path }),
+  /** 1 = nothing to do (already analysed), 0 = queued / running, -1 = not supported by this core */
+  bgStart: (path: string) => invoke<number>("core_bg_start", { path }),
+  bgStatus: (path: string) => invoke<BgStatus>("core_bg_status", { path }),
   unload: () => invoke<void>("core_unload"),
   snapshot: () => invoke<Snapshot>("core_snapshot"),
   caps: () => invoke<Caps>("core_caps"),

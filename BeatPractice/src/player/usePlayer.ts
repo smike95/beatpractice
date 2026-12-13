@@ -272,6 +272,11 @@ export function usePlayer() {
   const openGen = useRef(0);        // grows with every track opening; stale async work compares against it
   const playlistRef = useRef(playlist);
   playlistRef.current = playlist;
+  const snapRef = useRef<Snapshot | null>(null);
+  snapRef.current = snap;
+  // Tracks whose rhythm is being analysed in the background while the current track keeps playing: id -> file path
+  const bgJobs = useRef(new Map<string, string>());
+  const [bgProgress, setBgProgress] = useState<Record<string, number>>({});   // id -> 0..1, for the playlist
 
   // ---- start-up: find the core --------------------------------------------------------------
   useEffect(() => {
@@ -508,6 +513,52 @@ export function usePlayer() {
       }
     }
   }, []);
+
+  // ---- analysis of another track in the background -------------------------------------------
+  // While a track plays (or is still being opened) a newly chosen track is NOT opened: the core analyses it in the background,
+  // the current track goes on, and the new one opens in about a second when the analysis is done.
+  const tryBackground = useCallback(async (item: PlaylistItem): Promise<boolean> => {
+    const cur = snapRef.current;
+    const busy = !!cur && (cur.state === BC.DECODING || cur.state === BC.ANALYZING);
+    const listening = !!cur && cur.state === BC.READY && cur.playing;
+    if (!requestedId.current || requestedId.current === item.id || !(busy || listening)) return false;
+    if (bgJobs.current.has(item.id)) return true;                    // already on its way
+    const r = await core.bgStart(item.path).catch(() => -1);
+    if (r !== 0) return false;                                       // 1: already analysed (open it now), -1: not supported
+    bgJobs.current.set(item.id, item.path);
+    setBgProgress((m) => ({ ...m, [item.id]: 0 }));
+    return true;
+  }, []);
+
+  const bgActive = Object.keys(bgProgress).length > 0;
+  useEffect(() => {
+    if (!bgActive) return;
+    let stop = false;
+    const tick = async () => {
+      for (const [id, path] of Array.from(bgJobs.current.entries())) {
+        const st = await core.bgStatus(path).catch(() => null);
+        if (stop || !st) return;
+        const item = playlistRef.current.find((p) => p.id === id);
+        const finish = () => { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
+        if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
+        if (st.state === 4) { finish(); setMessage(`Не вдалося проаналізувати «${item.name}»: ${st.error}`); continue; }
+        if (st.state === 3) {
+          finish();
+          if (!snapRef.current?.playing) {                               // nothing is sounding: the track the user chose can open now
+            core.pause().catch(() => {});
+            setActiveId(id);
+            void openTrack(item);
+          } else {
+            setMessage(`«${item.name}» проаналізовано. Натисніть на нього, щоб відкрити.`);
+          }
+          continue;
+        }
+        setBgProgress((m) => (m[id] === st.progress ? m : { ...m, [id]: st.progress }));
+      }
+    };
+    const timer = setInterval(() => { void tick(); }, 500);
+    return () => { stop = true; clearInterval(timer); };
+  }, [bgActive, openTrack]);
 
   // open the remembered track once the core is available
   const autoOpened = useRef(false);
@@ -933,13 +984,16 @@ export function usePlayer() {
   );
 
   const selectTrack = useCallback(
-    (item: PlaylistItem) => {
+    (item: PlaylistItem, immediate = false) => {   // immediate: next / previous / end of track: switch now, no waiting in the background
       if (item.id === activeId && songReady) return;
-      core.pause().catch(() => {});
-      setActiveId(item.id);
-      void openTrack(item);
+      void (async () => {
+        if (!immediate && await tryBackground(item)) return;      // the current track goes on, the new one is analysed in the background
+        core.pause().catch(() => {});
+        setActiveId(item.id);
+        void openTrack(item);
+      })();
     },
-    [activeId, songReady, openTrack],
+    [activeId, songReady, openTrack, tryBackground],
   );
 
   /** Opens the track in the core again even if it is the active one (after the core was used for something else, e.g. the export of a library). */
@@ -1350,7 +1404,7 @@ export function usePlayer() {
     const i = list.findIndex((p) => p.id === activeId);
     if (i < 0 || i + 1 >= list.length) return;
     if (snap?.playing) autoPlayId.current = list[i + 1].id;
-    selectTrack(list[i + 1]);
+    selectTrack(list[i + 1], true);
   }, [activeId, snap?.playing, selectTrack]);
   /** like a normal player: after the first seconds "back" goes to the start of the song, otherwise to the previous track */
   const skipBack = useCallback(() => {
@@ -1359,7 +1413,7 @@ export function usePlayer() {
     const pos = snap?.position ?? 0;
     if (pos > 2 * Math.max(0.25, snap?.speed ?? 1) || i <= 0) { void restart(); return; }
     if (snap?.playing) autoPlayId.current = list[i - 1].id;
-    selectTrack(list[i - 1]);
+    selectTrack(list[i - 1], true);
   }, [activeId, snap?.position, snap?.playing, snap?.speed, restart, selectTrack]);
   const cyclePlayMode = useCallback(() => {
     setPlayMode(playModeRef.current === "stop" ? "repeat" : playModeRef.current === "repeat" ? "next" : "stop");
@@ -1385,7 +1439,7 @@ export function usePlayer() {
         const nxt = i >= 0 && i + 1 < list.length ? list[i + 1] : null;
         if (nxt) {
           autoPlayId.current = nxt.id;
-          selectTrack(nxt);
+          selectTrack(nxt, true);
           return;
         }
       }
@@ -1489,6 +1543,7 @@ export function usePlayer() {
     resetBpm,
     jumpBar,
     selectTrack,
+    bgProgress,
     removeTrack,
     reorderTracks,
     viewList,

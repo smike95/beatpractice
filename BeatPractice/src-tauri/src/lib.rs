@@ -68,6 +68,14 @@ struct StemsInfo {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct BgStatus {
+    state: i32,      // 0 unknown, 1 queued, 2 running, 3 done, 4 failed
+    progress: f32,
+    error: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CountInNow {
     beat: i32,
     total: i32,
@@ -173,6 +181,20 @@ fn core_load(app: AppHandle, state: State<AppState>, dir: String) -> Result<(), 
 #[tauri::command]
 fn core_open_file(state: State<AppState>, path: String) -> Result<bool, String> {
     with_core(&state, |c| c.open_file(&path))
+}
+
+/// Starts the analysis of another song in the background. 1 = nothing to do, 0 = started / queued, -1 = not supported.
+#[tauri::command]
+fn core_bg_start(state: State<AppState>, path: String) -> Result<i32, String> {
+    with_core(&state, |c| c.bg_start(&path))
+}
+
+#[tauri::command]
+fn core_bg_status(state: State<AppState>, path: String) -> Result<BgStatus, String> {
+    with_core(&state, |c| {
+        let (state, progress, error) = c.bg_status(&path);
+        BgStatus { state, progress, error }
+    })
 }
 
 #[tauri::command]
@@ -585,6 +607,8 @@ pub fn run() {
             core_init,
             core_load,
             core_open_file,
+            core_bg_start,
+            core_bg_status,
             core_unload,
             core_snapshot,
             core_caps,

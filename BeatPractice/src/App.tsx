@@ -377,6 +377,7 @@ export default function App() {
             playlist={playlist.map((it) => ({ ...it, trackInfo: { ...it.trackInfo, duration: it.trackInfo.duration / (it.speed > 0 ? it.speed : 1) } }))}
             activeTrackId={activeTrackId}
             isPlaying={isPlaying}
+            bgProgress={player.bgProgress}
             onSelectTrack={handleSelectTrackFromPlaylist}
             onRemoveTrack={handleRemoveTrackFromPlaylist}
             onOpenAddFiles={openFilesDialog}

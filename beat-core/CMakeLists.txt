@@ -153,6 +153,10 @@ endif()
 
 # integration test with a fake sound device
 if(BEATCORE_WITH_ANALYSIS)
+add_executable(bg_analysis_test tests/bg_analysis_test.cpp)
+target_link_libraries(bg_analysis_test beatcore_c)
+set_target_properties(bg_analysis_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
+
 add_executable(player_test tests/player_test.cpp)
 target_link_libraries(player_test beatcore)
 set_target_properties(player_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")

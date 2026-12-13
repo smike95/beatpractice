@@ -11,6 +11,17 @@ extern "C" {
 bc_player* bc_create(const char* m, const char* c) { try { return new bc_player(m, c); } catch (...) { return nullptr; } }
 void bc_destroy(bc_player* h) { delete h; }
 int bc_open_file(bc_player* h, const char* path) { return h && path && h->p.openFile(path) ? 1 : 0; }
+int bc_bg_start(bc_player* h, const char* path) { return h && path ? h->p.bgAnalyzeStart(path) : -1; }
+int bc_bg_status(bc_player* h, const char* path, float* progress, char* err, int errCap) {
+    if (progress) *progress = 0.f;
+    if (err && errCap > 0) err[0] = 0;
+    if (!h || !path) return 0;
+    std::string e; float pr = 0.f;
+    const int st = h->p.bgAnalyzeStatus(path, &pr, &e);
+    if (progress) *progress = pr;
+    if (err && errCap > 0) { std::snprintf(err, (size_t)errCap, "%s", e.c_str()); }
+    return st;
+}
 void bc_unload(bc_player* h) { if (h) h->p.unload(); }
 int bc_state(bc_player* h) { return h ? (int)h->p.state() : BC_ERROR; }
 float bc_progress(bc_player* h) { return h ? h->p.progress() : 0.f; }
