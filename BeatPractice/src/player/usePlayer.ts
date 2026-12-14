@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onFilesOpened, pickAudioFiles, pickFolder } from "../platform";
+import type { Notice } from "../components/Toast";
 import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core";
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
@@ -272,6 +273,11 @@ export function usePlayer() {
   const openGen = useRef(0);        // grows with every track opening; stale async work compares against it
   const playlistRef = useRef(playlist);
   playlistRef.current = playlist;
+  // a short message in the corner (not an error line under the waveform)
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeSeq = useRef(0);
+  const notify = useCallback((text: string, kind: "info" | "error" = "info", trackId?: string) => setNotice({ id: ++noticeSeq.current, text, kind, trackId }), []);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const snapRef = useRef<Snapshot | null>(null);
   snapRef.current = snap;
   // Tracks whose rhythm is being analysed in the background while the current track keeps playing: id -> file path
@@ -526,6 +532,7 @@ export function usePlayer() {
     const r = await core.bgStart(item.path).catch(() => -1);
     if (r !== 0) return false;                                       // 1: already analysed (open it now), -1: not supported
     bgJobs.current.set(item.id, item.path);
+    void startRecognitionRef.current(item.id);                       // artist, title and cover are looked up meanwhile
     setBgProgress((m) => ({ ...m, [item.id]: 0 }));
     return true;
   }, []);
@@ -541,7 +548,7 @@ export function usePlayer() {
         const item = playlistRef.current.find((p) => p.id === id);
         const finish = () => { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
         if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
-        if (st.state === 4) { finish(); setMessage(`Не вдалося проаналізувати «${item.name}»: ${st.error}`); continue; }
+        if (st.state === 4) { finish(); notify(`Не вдалося проаналізувати «${item.name}»: ${st.error}`, "error"); continue; }
         if (st.state === 3) {
           finish();
           if (!snapRef.current?.playing) {                               // nothing is sounding: the track the user chose can open now
@@ -549,7 +556,7 @@ export function usePlayer() {
             setActiveId(id);
             void openTrack(item);
           } else {
-            setMessage(`«${item.name}» проаналізовано. Натисніть на нього, щоб відкрити.`);
+            notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "info", id);
           }
           continue;
         }
@@ -558,7 +565,7 @@ export function usePlayer() {
     };
     const timer = setInterval(() => { void tick(); }, 500);
     return () => { stop = true; clearInterval(timer); };
-  }, [bgActive, openTrack]);
+  }, [bgActive, openTrack, notify]);
 
   // open the remembered track once the core is available
   const autoOpened = useRef(false);
@@ -1544,6 +1551,8 @@ export function usePlayer() {
     jumpBar,
     selectTrack,
     bgProgress,
+    notice,
+    dismissNotice,
     removeTrack,
     reorderTracks,
     viewList,

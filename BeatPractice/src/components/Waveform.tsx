@@ -1,6 +1,6 @@
 import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Repeat, Trash2 } from "lucide-react";
 import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
 import { useAccentRgb } from "../utils/accent";
@@ -32,6 +32,8 @@ interface Props {
   onUpdateLoop?: (idx: number, slot: LoopSlot) => void;   // a loop edge was moved with its handle
   maxLoops: number;                       // dragging makes a new loop while there is room for one
   onRemoveLoop: (index: number) => void;
+  /** turns a loop on (its index) or off (null) right on the waveform */
+  onActivateLoop?: (index: number | null) => void;
   onJumpBar: (dir: -1 | 1) => void;
 }
 
@@ -122,7 +124,7 @@ export function drawPeaks(
 export function Waveform(props: Props) {
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
   const { stemPeaks, stemGains } = props;
-  const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop } = props;
+  const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
 
@@ -663,22 +665,35 @@ export function Waveform(props: Props) {
           onPointerUp={onPointerUp}
           onWheel={onWheelMain}
         />
-        {/* a trash can at the right edge of every loop; when the loop is too narrow for it, it sits just outside the loop */}
+        {/* at the right edge of every loop: its on/off switch and a trash can; when the loop is too narrow for them, they sit just outside the loop */}
         {song && duration > 0 && loops.map((l, i) => {
           const x = ((l.start - viewStart) / viewDur) * mainW, x1 = ((l.end - viewStart) / viewDur) * mainW;
           if (x1 < 0 || x > mainW) return null;                                   // the loop is out of the view
-          const BTN = 28, GAP = 6;
-          const fitsInside = x1 - x >= BTN + 2 * GAP + 8;
-          const rawLeft = fitsInside ? Math.min(x1, mainW) - BTN - GAP : (x1 + GAP + BTN <= mainW - 2 ? x1 + GAP : x - BTN - GAP);
-          const left = Math.max(4, Math.min(mainW - BTN - 4, rawLeft));
+          const BTN = 28, GAP = 6, W = onActivateLoop ? 2 * BTN + 4 : BTN;
+          const fitsInside = x1 - x >= W + 2 * GAP + 8;
+          const rawLeft = fitsInside ? Math.min(x1, mainW) - W - GAP : (x1 + GAP + W <= mainW - 2 ? x1 + GAP : x - W - GAP);
+          const left = Math.max(4, Math.min(mainW - W - 4, rawLeft));
           const lc = loopColor(i, isDark);
+          const on = activeLoop === i;
           return (
-            <button key={i} type="button" aria-label={`${L("Видалити цикл", "Delete loop")} ${loopLabel(l, i, lang)}`} title={`${L("Видалити цикл", "Delete loop")}: ${loopLabel(l, i, lang)}`}
-              onClick={() => onRemoveLoop(i)}
-              style={{ left, top: RULER_H + 6, background: lc.solid, color: lc.text }}
-              className="absolute w-7 h-7 rounded-lg flex items-center justify-center shadow cursor-pointer opacity-90 hover:opacity-100">
-              <Trash2 className="w-4 h-4" />
-            </button>
+            <div key={i} style={{ left, top: RULER_H + 6, width: W }} className="absolute flex gap-1">
+              {onActivateLoop && (
+                <button type="button" aria-pressed={on}
+                  aria-label={`${on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")} ${loopLabel(l, i, lang)}`}
+                  title={`${on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")}: ${loopLabel(l, i, lang)}`}
+                  onClick={() => onActivateLoop(on ? null : i)}
+                  style={on ? { background: lc.solid, color: lc.text, borderColor: lc.solid } : { color: lc.solid, borderColor: lc.solid }}
+                  className={`w-7 h-7 rounded-lg border-2 flex items-center justify-center shadow cursor-pointer ${on ? "opacity-90 hover:opacity-100" : "bg-canvas/80 hover:bg-canvas"}`}>
+                  <Repeat className="w-4 h-4" />
+                </button>
+              )}
+              <button type="button" aria-label={`${L("Видалити цикл", "Delete loop")} ${loopLabel(l, i, lang)}`} title={`${L("Видалити цикл", "Delete loop")}: ${loopLabel(l, i, lang)}`}
+                onClick={() => onRemoveLoop(i)}
+                style={{ background: lc.solid, color: lc.text }}
+                className="w-7 h-7 rounded-lg flex items-center justify-center shadow cursor-pointer opacity-90 hover:opacity-100">
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
           );
         })}
         {/* handles on both edges of every loop (and a preview of the span while an edge is dragged) */}

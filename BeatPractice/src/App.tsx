@@ -5,6 +5,7 @@ import { BeatPracticeLogo } from './components/BeatPracticeLogo';
 import { CoverPlaceholder } from './components/CoverPlaceholder';
 import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
+import { Toast } from './components/Toast';
 import { LoopsPanel } from './components/LoopsPanel';
 import { StemsPanel } from './components/StemsPanel';
 import { ClickMetronomePanel } from './components/ClickMetronomePanel';
@@ -657,6 +658,7 @@ export default function App() {
                 selectedLoop={player.selectedLoop}
                 maxLoops={3}
                 onRemoveLoop={(i) => void player.removeLoop(i)}
+                onActivateLoop={(i) => void player.activateLoop(i)}
                 stemPeaks={player.stemPeaks}
                 stemGains={player.stemEffectiveGains}
                 onSeek={handleSeek}
@@ -756,6 +758,13 @@ export default function App() {
         </main>
       </div>
 
+      <Toast
+        notice={player.notice}
+        lang={lang}
+        actionLabel={lang === 'en' ? 'Open' : 'Відкрити'}
+        onAction={(n) => { const it = player.playlist.find((p) => p.id === n.trackId); if (it) player.selectTrack(it, true); }}
+        onClose={player.dismissNotice}
+      />
       {aboutOpen && <AboutDialog lang={lang} onClose={() => setAboutOpen(false)} />}
       {tempoMapOpen && track && (
         <TempoMapDialog

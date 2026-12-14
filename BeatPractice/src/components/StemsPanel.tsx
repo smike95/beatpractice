@@ -53,7 +53,7 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
   const elapsed = state === 1 ? (now - player.stemsStartedAt) / 1000 : 0;
   const eta = progress > 0.04 ? (elapsed * (1 - progress)) / progress : NaN;
 
-  const card = "border-t pt-3 space-y-4 border-line";
+  const card = "border-t pt-2 space-y-2 border-line";
   const btn = btnStyle.secondary;
   const primary = btnStyle.cta;
 
@@ -144,12 +144,12 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
         </button>
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         {names.map((n, i) => {
           const g = stemMix.gain[i] ?? 1;
           const muted = !!stemMix.mute[i];
           return (
-            <div key={n + i} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2">
+            <div key={n + i} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3 py-2 sm:py-1">
               <div className="w-full sm:w-44 min-w-0 text-sm font-semibold text-ink truncate">{(NAMES[n] ?? [n, n])[lang === "en" ? 1 : 0]}</div>
               <Slider
                 min={0}
