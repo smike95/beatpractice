@@ -99,6 +99,12 @@ export async function pickSavePath(o: { title: string; defaultName: string; exte
   return null;
 }
 
+/** Desktop: opens the folder of a saved file (the file is selected in it when `select`). */
+export const canRevealSaved = isDesktop;
+export async function revealSaved(path: string, select: boolean): Promise<void> {
+  if (kind === "tauri") await call<void>("reveal_in_folder", { path, select });
+}
+
 /** Android: after a file (or several files starting with the same name) was written, offer to save / send them (system share sheet). */
 export const canShareSaved = isAndroid;
 export async function shareSaved(basePath: string): Promise<void> {

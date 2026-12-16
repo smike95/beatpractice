@@ -18,6 +18,7 @@ import { ModelsBanner } from './components/ModelsBanner';
 import { Slider } from './components/Slider';
 import { WindowControls } from './components/WindowControls';
 import { isDesktop } from './platform';
+import { startWindowState } from './platform/windowState';
 import { AboutDialog } from './components/AboutDialog';
 import { usePlayer } from './player/usePlayer';
 import { PlaylistItem, ThemeMode } from './types';
@@ -186,6 +187,13 @@ export default function App() {
   const [mixerOpen, setMixerOpen] = useState<boolean>(() => {
     try { return localStorage.getItem('beatpractice_mixer_open') === '1'; } catch { return false; }
   });
+  // desktop: opens maximized; the size and place of the last session come back if the person had set them
+  useEffect(() => {
+    if (!isDesktop) return;
+    let off: (() => void) | undefined; let dead = false;
+    startWindowState().then((f) => { if (dead) f(); else off = f; }).catch(() => {});
+    return () => { dead = true; off?.(); };
+  }, []);
   const toggleMixer = () => setMixerOpen((v) => {
     try { localStorage.setItem('beatpractice_mixer_open', v ? '0' : '1'); } catch { /* ignore */ }
     return !v;

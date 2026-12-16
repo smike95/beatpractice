@@ -202,6 +202,38 @@ fn core_bg_status(state: State<AppState>, path: String) -> Result<BgStatus, Stri
     })
 }
 
+/// Opens the folder of a saved file in the file manager; the file is selected when `select` is true and it exists.
+#[tauri::command]
+fn reveal_in_folder(path: String, select: bool) -> Result<(), String> {
+    use std::process::Command;
+    let p = std::path::PathBuf::from(&path);
+    let dir = if p.is_dir() { p.clone() } else { p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| p.clone()) };
+    let select = select && p.is_file();
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("explorer");
+        if select {
+            c.raw_arg(format!("/select,\"{}\"", path.replace('/', "\\")));
+        } else {
+            c.arg(&dir);
+        }
+        c.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = Command::new("open");
+        if select { c.arg("-R").arg(&p); } else { c.arg(&dir); }
+        c.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = select;
+        Command::new("xdg-open").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn core_unload(state: State<AppState>) -> Result<(), String> {
     with_core(&state, |c| c.unload())
@@ -612,6 +644,7 @@ pub fn run() {
             core_init,
             core_load,
             core_open_file,
+            reveal_in_folder,
             core_bg_start,
             core_abort_open,
             core_bg_status,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { canShareSaved, pickSavePath, shareSaved } from "../platform";
-import { ChevronDown, ChevronRight, Download, FileAudio, RotateCcw } from "lucide-react";
+import { canRevealSaved, canShareSaved, pickSavePath, revealSaved, shareSaved } from "../platform";
+import { ChevronDown, ChevronRight, Download, FileAudio, Folder, FolderOpen, RotateCcw } from "lucide-react";
+import { ExportSuccessMark } from "./ExportSuccessMark";
 import { core, type ExportStatus } from "../core";
 import { LoopSlot, barsText, loopLabel } from "../types";
 import { NAMES } from "./StemsPanel";
@@ -111,6 +112,7 @@ export function ExportDialog(props: {
   const hasStems = stemNames.length > 0;
   const chosen = stemNames.map((_, i) => i).filter((i) => picked[i]);
   const noParts = hasStems && chosen.length === 0;
+  const allParts = hasStems && chosen.length === stemNames.length;   // nothing is switched off
   const loopSlot = range >= 0 ? loops[range] : undefined;
   const mmss = (v: number) => `${Math.floor(v / 60)}:${String(Math.floor(v % 60)).padStart(2, "0")}`;
   const bpmChanged = originalBpm > 0 && Math.abs(bpm - currentBpm) > 0.05;
@@ -129,7 +131,7 @@ export function ExportDialog(props: {
     withCountIn ? L(`відлік ${barsText(ciBars, "uk")}`, `count-in ${barsText(ciBars, "en")}`) : null,
   ].filter(Boolean).join(" · ");
   const partsSummary = !hasStems ? L("Трек не розділено на партії", "The track is not split into parts") : [
-    chosen.map((i) => nm(stemNames[i])).join(", ") || L("нічого не вибрано", "nothing chosen"),
+    allParts ? L("всі партії", "all parts") : chosen.map((i) => nm(stemNames[i])).join(", ") || L("нічого не вибрано", "nothing chosen"),
     separate ? L("кожна окремим файлом", "each as a separate file") : L("одним файлом", "one file"),
     separate && withClick ? (clickTargetValid ? L(`метроном у партії «${nm(stemNames[clickTarget])}»`, `metronome in “${nm(stemNames[clickTarget])}”`) : L("метроном окремим файлом", "metronome as a separate file")) : null,
   ].filter(Boolean).join(" · ");
@@ -153,7 +155,7 @@ export function ExportDialog(props: {
     range < 0 ? L("весь трек", "whole track") : L("тільки цикл", "loop only"),
     `${bpm.toFixed(1)} BPM`,
     withClick ? L("з метрономом", "with metronome") : L("без метронома", "no metronome"),
-    hasStems ? (separate ? L("партії окремо", "parts separate") : L(`партій у міксі: ${chosen.length} з ${stemNames.length}`, `parts in the mix: ${chosen.length} of ${stemNames.length}`)) : null,
+    hasStems ? (allParts ? (separate ? L("всі партії окремо", "all parts, each separate") : L("всі партії", "all parts")) : separate ? L("партії окремо", "parts separate") : L(`партій у міксі: ${chosen.length} з ${stemNames.length}`, `parts in the mix: ${chosen.length} of ${stemNames.length}`)) : null,
   ].filter(Boolean).join(" · ");
 
   const cleanName = displayName.replace(/[\\/:*?"<>|]+/g, " ").trim() || "track";
@@ -204,12 +206,30 @@ export function ExportDialog(props: {
   const pct = Math.round((st?.progress ?? 0) * 100);
 
   if (done) {
+    // the place of the file is the point of this step: the folder on a card of its own, the file name under it
+    const cut = Math.max(outPath.lastIndexOf("/"), outPath.lastIndexOf("\\"));
+    const folder = cut > 0 ? outPath.slice(0, cut) : "";
+    const fileName = outPath.slice(cut + 1);
+    const many = fileCount > 1;
     return (
       <ExportShell id="export-dialog" title={L("Експорт треку", "Export track")} onClose={onClose} closeLabel={L("Закрити", "Close")}
-        footer={<button id="btn-export-close" className={btn.primary} onClick={onClose}>{L("Закрити", "Close")}</button>}>
-        <p className="text-base font-bold text-emerald-600">{L("Трек успішно експортовано", "The track was exported successfully")}</p>
-        {canShareSaved && <button id="btn-export-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.wav$/i, ""))}>{L("Зберегти або надіслати", "Save or send")}</button>}
-        <p className="text-sm break-all">{fileCount > 1 ? L(`Збережено файлів: ${fileCount}. Назви починаються з:`, `Files saved: ${fileCount}. Names start with:`) : L("Файл збережено", "Saved to")}: {fileCount > 1 ? outPath.replace(/\.wav$/i, "") + " - …" : outPath}</p>
+        footer={<>
+          {canRevealSaved && <button id="btn-export-reveal" className={btn.primary} onClick={() => void revealSaved(outPath, !many).catch(() => {})}><FolderOpen className="icon-sm" />{L("Відкрити папку", "Show in folder")}</button>}
+          {canShareSaved && <button id="btn-export-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.wav$/i, ""))}>{L("Зберегти або надіслати", "Save or send")}</button>}
+          <button id="btn-export-close" className={btn.neutral} onClick={onClose}>{L("Закрити", "Close")}</button>
+        </>}>
+        <div className="space-y-4 text-center" role="status" aria-live="polite">
+          <ExportSuccessMark />
+          <div>
+            <p className="text-lg font-bold text-emerald-600">{L("Експорт завершено", "Export complete")}</p>
+            <p className="track-edit-label text-sm truncate" title={displayName}>{displayName}</p>
+          </div>
+        </div>
+        <div className="rounded-xl border border-accent/40 bg-accent/10 p-4 text-left" id="export-saved-to">
+          <p className="text-xs font-bold uppercase tracking-wide track-edit-label">{many ? L(`Збережено файлів: ${fileCount}`, `Files saved: ${fileCount}`) : L("Збережено в", "Saved to")}</p>
+          {folder && <p className="mt-1.5 flex items-start gap-2 break-all text-base font-semibold"><Folder aria-hidden className="mt-1 icon-sm shrink-0 text-accent-text" /><span className="select-text">{folder}</span></p>}
+          <p className="mt-1 flex items-start gap-2 break-all text-sm track-edit-label"><FileAudio aria-hidden className="mt-0.5 icon-sm shrink-0" /><span className="select-text">{many ? L(`${fileName.replace(/\.wav$/i, "")} - … .wav (назви партій дописано в кінці)`, `${fileName.replace(/\.wav$/i, "")} - … .wav (part names are added at the end)`) : fileName}</span></p>
+        </div>
       </ExportShell>
     );
   }
