@@ -12,7 +12,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdio>
+#include <condition_variable>
+#include <deque>
 #include <fstream>
+#include <map>
+#ifdef _WIN32
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread(void);
+extern "C" __declspec(dllimport) int __stdcall SetThreadPriority(void*, int);
+#elif defined(__APPLE__)
+#include <pthread/qos.h>
+#else
+#include <sys/resource.h>
+#endif
 
 namespace beatcore {
 
@@ -48,6 +59,19 @@ std::string readableStem(const std::string& path) {
     if (o.size() > 80) { size_t k = 80; while (k > 0 && (((unsigned char)o[k]) & 0xC0) == 0x80) --k; o.resize(k); while (!o.empty() && (o.back() == ' ' || o.back() == '.')) o.pop_back(); }
     return o;
 }
+
+// A background job must not take the processor from the sound that is playing.
+void lowerThreadPriority() {
+#ifdef _WIN32
+    SetThreadPriority(GetCurrentThread(), -1);                 // THREAD_PRIORITY_BELOW_NORMAL
+#elif defined(__APPLE__)
+    pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+#else
+    setpriority(PRIO_PROCESS, 0, 10);                          // on Linux 0 = the calling thread
+#endif
+}
+struct BgStopped {};
+struct OpenAborted {};   // thrown while a song is being opened when abortOpen() asks to leave it   // thrown from the progress callback to end a background analysis early
 }
 
 struct Player::Impl {
@@ -192,8 +216,8 @@ struct Player::Impl {
     void runExport(const ExpJob& j) {
         try {
             expProg = 0.01f;
-            // ---- the song itself (no separated parts) ----
-            if (!j.useStems) {
+            // the song itself: the original mix of the file (or of the pack), rendered with the same engine
+            auto exportOriginal = [&]() {
                 std::vector<float> stereo = j.packSet || j.packMix
                     ? packMainFloat(j.packSet.get(), j.packMix.get(), j.packSet ? j.packSet->frames : (long)(j.packMix->size() / 2))
                     : decodeAudioFile(j.songPath, 2, kEngineRate);
@@ -202,15 +226,19 @@ struct Player::Impl {
                 auto e = makeExportEngine(j, std::move(stereo), {}, {}, j.metronome, j.countInBars, false, j.vol);
                 if (expCancel.load()) { expState = 0; return; }
                 if (!renderToWav(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
-                expProg = 1.f; expState = 2; return;
-            }
+                expProg = 1.f; expState = 2;
+            };
+            // ---- the song itself (no separated parts) ----
+            if (!j.useStems) { exportOriginal(); return; }
             // ---- separated parts ----
             StemSet loaded;
-            if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk.");
+            if (!j.packSet && !loaded.load(j.stemCache)) return expFail("Separated parts of this song were not found on disk: " + j.stemCache);
             const StemSet& set = j.packSet ? *j.packSet : loaded;
             for (int k : j.stemIdx) if (k < 0 || (size_t)k >= set.pcm.size()) return expFail("A selected part does not exist in this song.");
             const size_t silentLen = (size_t)2 * set.frames;
             if (!j.separate) {                                       // all selected parts mixed into ONE file, at their levels
+                // every part at its own level is the song: give the original, not a re-assembled copy of it (1.5.33)
+                if (!j.packSet && stemsAreWholeMix(j.stemIdx, j.stemGain, set.pcm.size())) { exportOriginal(); return; }
                 std::vector<std::vector<float>> tracks; std::vector<float> gains;
                 for (size_t n = 0; n < j.stemIdx.size(); ++n) {
                     tracks.push_back(stemToFloat(set, (size_t)j.stemIdx[n]));
@@ -250,6 +278,88 @@ struct Player::Impl {
 #ifdef BEATCORE_WITH_ANALYSIS
     std::unique_ptr<BeatAnalyzer> analyzer;
 #endif
+
+    // ---- file names of the cache of one song ("<song name>__<key>_<size>") ----
+    struct CacheNames { std::string legacyBase, base, act; };
+    CacheNames cacheNamesFor(const std::string& path) const {
+        const std::string netP = modelDir + "/beat_this.onnx";
+        uint64_t sz = 0; uint64_t key = fnv1a(path, (uint64_t)fileSize(netP) * 31 + 7, &sz);
+        char b2[64]; std::snprintf(b2, sizeof b2, "%016llx_%llu", (unsigned long long)key, (unsigned long long)sz);
+        const std::string stem = readableStem(path);
+        CacheNames n; n.legacyBase = cacheDir + "/" + b2;                    // how the files were named before (no song name)
+        n.base = stem.empty() ? n.legacyBase : cacheDir + "/" + stem + "__" + b2;
+        n.act = n.base + ".act";
+        return n;
+    }
+    // files of an older version are renamed once (the analysis and the separated parts are not lost)
+    void migrateLegacyCache(const CacheNames& n) const {
+        if (n.base == n.legacyBase) return;
+        auto mv = [](const std::string& from, const std::string& to) {
+            if (fileSize(from) > 0 && fileSize(to) == 0) { std::error_code ec; std::filesystem::rename(bcpath::make(from), bcpath::make(to), ec); }
+        };
+        mv(n.legacyBase + ".act", n.act);
+        for (const char* m : {"htdemucs_6s_fp16weights.onnx", "htdemucs_6s.onnx", "htdemucs_fp16weights.onnx", "htdemucs.onnx"}) {
+            long ms = fileSize(modelDir + "/" + m);
+            if (ms > 0) mv(n.legacyBase + "_" + std::to_string(ms) + ".stems", n.base + "_" + std::to_string(ms) + ".stems");
+        }
+    }
+
+    // ---- background analysis of other songs ----
+    struct BgEntry { int state = 0; float prog = 0.f; std::string err; };   // 1 queued, 2 running, 3 done, 4 failed
+    std::thread bgWorker;
+    mutable std::mutex bgMu; std::condition_variable bgCv;
+    std::deque<std::string> bgQueue; std::map<std::string, BgEntry> bgMap;
+    std::atomic<bool> bgStop{false};
+    std::atomic<bool> abortOpen{false};            // set by Player::abortOpen(): the song that is being opened is left
+    std::mutex analysisMu;                         // only one network (about 1 GB) lives at a time: the foreground song or a background one
+
+    void bgSet(const std::string& path, int st, float p, const std::string& e = std::string()) {
+        std::lock_guard<std::mutex> l(bgMu); BgEntry& b = bgMap[path]; b.state = st; b.prog = p; b.err = e;
+    }
+    void bgStopAndJoin() {
+        { std::lock_guard<std::mutex> l(bgMu); bgStop = true; }
+        bgCv.notify_all();
+        if (bgWorker.joinable()) bgWorker.join();
+    }
+    void bgLoop() {
+        lowerThreadPriority();
+        for (;;) {
+            std::string p;
+            { std::unique_lock<std::mutex> l(bgMu); bgCv.wait(l, [&] { return bgStop.load() || !bgQueue.empty(); });
+              if (bgStop) return; p = bgQueue.front(); bgQueue.pop_front(); }
+            bgRun(p);
+        }
+    }
+    void bgRun(const std::string& path) {
+#ifdef BEATCORE_WITH_ANALYSIS
+        try {
+            const CacheNames n = cacheNamesFor(path); migrateLegacyCache(n);
+            Activations act;
+            if (act.load(n.act)) return bgSet(path, 3, 1.f);
+            bgSet(path, 1, 0.f);
+            const std::string melP = modelDir + "/mel_spectrogram.onnx", netP = modelDir + "/beat_this.onnx";
+            if (fileSize(melP) == 0 || fileSize(netP) == 0) return bgSet(path, 4, 0.f, "Model files not found in " + modelDir);
+            std::vector<float> mono = decodeAudioFile(path, 1, kSampleRate);
+            if (mono.empty()) return bgSet(path, 4, 0.f, "Cannot decode this file.");
+            std::lock_guard<std::mutex> net(analysisMu);
+            if (bgStop) return;
+            if (act.load(n.act)) return bgSet(path, 3, 1.f);          // the foreground has made it meanwhile
+            bgSet(path, 2, 0.f);
+            BeatAnalyzer analyzer(melP, netP);
+            act = analyzer.computeActivations(mono.data(), mono.size(), [this, &path](float p) {
+                if (bgStop.load()) throw BgStopped();
+                bgSet(path, 2, p);
+            });
+            bcpath::makeDir(cacheDir);
+            const std::string tmp = n.act + ".tmp";
+            if (act.save(tmp) && StemSet::commit(tmp, n.act)) bgSet(path, 3, 1.f);
+            else bgSet(path, 4, 0.f, "Cannot write the analysis to the cache folder.");
+        } catch (const BgStopped&) {
+        } catch (const std::exception& ex) { bgSet(path, 4, 0.f, std::string("Analysis failed: ") + ex.what()); }
+#else
+        bgSet(path, 4, 0.f, "This version of the program has no analysis.");
+#endif
+    }
     ma_context ctx; bool ctxInit = false; ma_device dev; bool devInit = false;
 
     static void callback(ma_device* d, void* out, const void*, ma_uint32 frames) {
@@ -304,6 +414,7 @@ struct Player::Impl {
             if (!e) return stemFail("No song is loaded.");
             const std::string model = stemModelPath();
             const std::string cachePath = model.empty() ? "" : stemCacheFile(model);
+            if (!cachePath.empty()) StemSet::adoptTmp(cachePath);
             StemSet set;
             const long wantFrames = (long)std::llround(e->durationSeconds() * kEngineRate);
             bool got = !cachePath.empty() && set.load(cachePath) && std::labs(set.frames - wantFrames) < 4 * kEngineRate / 10;
@@ -338,7 +449,8 @@ struct Player::Impl {
                 }
                 bcpath::makeDir(cacheDir);
                 const std::string tmp = cachePath + ".tmp";
-                if (set.save(tmp)) std::rename(tmp.c_str(), cachePath.c_str());
+                // the move must understand non-ASCII names (std::rename does not on Windows): the cache name holds the song name
+                if (set.save(tmp)) StemSet::commit(tmp, cachePath);
             }
             if (stemCancel.load() || songGen.load() != gen || engine.load() != e) { stemState = (int)StemState::None; return; }
             stemProg = 0.96f;
@@ -437,9 +549,11 @@ struct Player::Impl {
             songPath = path; songGen++;
             std::vector<float> stereo = decodeAudioFile(path, 2, kEngineRate);
             if (stereo.size() < 2 * kEngineRate) return fail("Cannot decode this file (or it is shorter than 1 second).");
+            if (abortOpen) throw OpenAborted();
             prog = 0.04f;
             std::vector<float> mono = decodeAudioFile(path, 1, kSampleRate);
             if (mono.empty()) return fail("Cannot decode this file.");
+            if (abortOpen) throw OpenAborted();
             prog = 0.08f;
 
             // The original song can be played while the rhythm is still being analysed: the engine is published now
@@ -459,35 +573,27 @@ struct Player::Impl {
               if (old) { old->pause(); std::this_thread::sleep_for(std::chrono::milliseconds(250)); delete old; } }
 
             const std::string melP = modelDir + "/mel_spectrogram.onnx", netP = modelDir + "/beat_this.onnx";
-            uint64_t sz = 0; uint64_t key = fnv1a(path, (uint64_t)fileSize(netP) * 31 + 7, &sz);
-            // cache files are named "<song name>__<key>_<size>": the name tells which song a file belongs to, the key and size still decide the match
-            char b2[64]; std::snprintf(b2, sizeof b2, "%016llx_%llu", (unsigned long long)key, (unsigned long long)sz);
-            const std::string stem = readableStem(path);
-            const std::string legacyBase = cacheDir + "/" + b2;                     // how the files were named before (no song name)
-            cacheBase = stem.empty() ? legacyBase : cacheDir + "/" + stem + "__" + b2;
-            const std::string cacheFile = cacheBase + ".act";
-            if (cacheBase != legacyBase) {   // files of an older version are renamed once (the analysis and the separated parts are not lost)
-                auto mv = [](const std::string& from, const std::string& to) {
-                    if (fileSize(from) > 0 && fileSize(to) == 0) { std::error_code ec; std::filesystem::rename(bcpath::make(from), bcpath::make(to), ec); }
-                };
-                mv(legacyBase + ".act", cacheFile);
-                for (const char* n : {"htdemucs_6s_fp16weights.onnx", "htdemucs_6s.onnx", "htdemucs_fp16weights.onnx", "htdemucs.onnx"}) {
-                    long ms = fileSize(modelDir + "/" + n);
-                    if (ms > 0) mv(legacyBase + "_" + std::to_string(ms) + ".stems", cacheBase + "_" + std::to_string(ms) + ".stems");
-                }
-            }
+            const CacheNames names = cacheNamesFor(path);
+            cacheBase = names.base;
+            const std::string cacheFile = names.act;
+            migrateLegacyCache(names);
             Activations act;
             if (act.load(cacheFile)) { cached = true; }
             else {
                 state = (int)PlayerState::Analyzing;
-                if (!analyzer) {
-                    if (fileSize(melP) == 0 || fileSize(netP) == 0) return fail("Model files not found in " + modelDir);
-                    analyzer.reset(new BeatAnalyzer(melP, netP));
+                std::unique_lock<std::mutex> net(analysisMu, std::defer_lock);   // waits while a background analysis holds the network
+                while (!net.try_lock()) { if (abortOpen) throw OpenAborted(); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+                if (act.load(cacheFile)) { cached = true; }            // ... which may have made exactly this analysis
+                else {
+                    if (!analyzer) {
+                        if (fileSize(melP) == 0 || fileSize(netP) == 0) return fail("Model files not found in " + modelDir);
+                        analyzer.reset(new BeatAnalyzer(melP, netP));
+                    }
+                    prog = 0.15f;
+                    act = analyzer->computeActivations(mono.data(), mono.size(), [this](float p) { prog = 0.15f + 0.85f * p; if (abortOpen.load()) throw OpenAborted(); });
+                    analyzer.reset();   // free the network (~1 GB): it is needed only while a song is being analysed
+                    bcpath::makeDir(cacheDir); act.save(cacheFile);
                 }
-                prog = 0.15f;
-                act = analyzer->computeActivations(mono.data(), mono.size(), [this](float p) { prog = 0.15f + 0.85f * p; });
-                analyzer.reset();   // free the network (~1 GB): it is needed only while a song is being analysed
-                bcpath::makeDir(cacheDir); act.save(cacheFile);
             }
             { std::lock_guard<std::mutex> l(mu); lastActs = act; haveActs = true; }
             auto bm = std::make_shared<BeatMap>(decodeBeatMap(act, AnalyzerConfig::forMeterMode(meterMode.load())));
@@ -498,6 +604,7 @@ struct Player::Impl {
             { std::lock_guard<std::mutex> l(mu); map = bm; }
             earlyPublished = false;
             prog = 1.f; state = (int)PlayerState::Ready;
+        } catch (const OpenAborted&) { earlyPublished = false; prog = 0.f; state = (int)PlayerState::Idle;
         } catch (const std::exception& ex) { fail(std::string("Analysis failed: ") + ex.what()); }
 #endif
     }
@@ -509,6 +616,7 @@ Player::~Player() {
     m.expStopAndJoin();
     m.stemsStopAndJoin();
     if (m.worker.joinable()) m.worker.join();
+    m.bgStopAndJoin();
     if (m.devInit) { ma_device_uninit(&m.dev); }
     if (m.ctxInit) ma_context_uninit(&m.ctx);
     delete m.engine.exchange(nullptr);
@@ -522,6 +630,44 @@ bool Player::openFile(const std::string& path) {
     m.state = (int)PlayerState::Decoding;
     m.worker = std::thread([this, path] { impl_->run(path); });
     return true;
+}
+void Player::abortOpen() {
+    auto& m = *impl_;
+    const int st = m.state.load();
+    if (st != (int)PlayerState::Decoding && st != (int)PlayerState::Analyzing) return;
+    m.abortOpen = true;
+    if (m.worker.joinable()) m.worker.join();
+    m.abortOpen = false;
+    m.state = (int)PlayerState::Idle;
+}
+int Player::bgAnalyzeStart(const std::string& path) {
+#ifndef BEATCORE_WITH_ANALYSIS
+    (void)path; return -1;
+#else
+    auto& m = *impl_;
+    if (m.lowMemory.load() || path.empty()) return -1;
+    if (Impl::isPackPath(path)) return 1;                       // a pack carries its analysis
+    const Impl::CacheNames n = m.cacheNamesFor(path); m.migrateLegacyCache(n);
+    if (fileSize(n.act) > 0) return 1;
+    { std::lock_guard<std::mutex> l(m.bgMu);
+      auto it = m.bgMap.find(path);
+      if (it != m.bgMap.end() && (it->second.state == 1 || it->second.state == 2)) return 0;   // already on its way
+      Impl::BgEntry& b = m.bgMap[path]; b.state = 1; b.prog = 0.f; b.err.clear();
+      m.bgQueue.push_back(path);
+      if (!m.bgWorker.joinable()) m.bgWorker = std::thread([&m] { m.bgLoop(); });
+    }
+    m.bgCv.notify_all();
+    return 0;
+#endif
+}
+int Player::bgAnalyzeStatus(const std::string& path, float* progress, std::string* err) const {
+    auto& m = *impl_;
+    std::lock_guard<std::mutex> l(m.bgMu);
+    auto it = m.bgMap.find(path);
+    if (it == m.bgMap.end()) return 0;
+    if (progress) *progress = it->second.prog;
+    if (err) *err = it->second.err;
+    return it->second.state;
 }
 void Player::unload() {
     auto& m = *impl_; int s = m.state.load();
@@ -586,7 +732,9 @@ bool Player::stemsAvailable() const { return state() == PlayerState::Ready && !i
 bool Player::stemsCached() const {
     if (state() != PlayerState::Ready) return false;
     const std::string m = impl_->stemModelPath();
-    return !m.empty() && fileSize(impl_->stemCacheFile(m)) > 0;
+    if (m.empty()) return false;
+    StemSet::adoptTmp(impl_->stemCacheFile(m));
+    return fileSize(impl_->stemCacheFile(m)) > 0;
 }
 bool Player::stemsStart() {
     auto& m = *impl_;
@@ -636,7 +784,7 @@ bool Player::exportStart(const ExportRequest& r) {
         j.useStems = true; j.stemIdx = r.stems;
         for (size_t k = 0; k < r.stems.size(); ++k) j.stemGain.push_back(k < r.stemGains.size() ? std::max(0.f, std::min(1.5f, r.stemGains[k])) : 1.0f);
         if (m.isPack) { j.packSet = m.packSet; if (!j.packSet) return false; }
-        else j.stemCache = m.stemCacheFile(m.stemModelPath());
+        else { j.stemCache = m.stemCacheFile(m.stemModelPath()); StemSet::adoptTmp(j.stemCache); }
     }
     if (m.isPack) {
         j.packMix = m.packMix; if (!j.packSet) j.packSet = m.packSet;

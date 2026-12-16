@@ -127,6 +127,11 @@ target_link_libraries(subdivision_test beatcore)
 set_target_properties(subdivision_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
 add_test(NAME subdivision_test COMMAND subdivision_test)
 
+add_executable(stem_cache_test tests/stem_cache_test.cpp)
+target_link_libraries(stem_cache_test beatcore)
+set_target_properties(stem_cache_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
+add_test(NAME stem_cache_test COMMAND stem_cache_test)
+
 add_executable(stems_engine_test tests/stems_engine_test.cpp)
 target_link_libraries(stems_engine_test beatcore)
 set_target_properties(stems_engine_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
@@ -148,6 +153,10 @@ endif()
 
 # integration test with a fake sound device
 if(BEATCORE_WITH_ANALYSIS)
+add_executable(bg_analysis_test tests/bg_analysis_test.cpp)
+target_link_libraries(bg_analysis_test beatcore_c)
+set_target_properties(bg_analysis_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
+
 add_executable(player_test tests/player_test.cpp)
 target_link_libraries(player_test beatcore)
 set_target_properties(player_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")

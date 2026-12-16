@@ -164,6 +164,29 @@ export function LoopConflictDialog(props: {
   const answer = (mode: "replace" | "separate", target?: number): LoopConflictAnswer => ({ mode, target, newLoop: nl, loops: ex });
   const full = !canCreate;
 
+  /** The buttons of the unresolved state. `ghost`: the same buttons without ids and actions, only to reserve the space. */
+  const unresolvedButtons = (list: number[], single: boolean, ghost: boolean) => (
+    <>
+      {single ? (
+        <button type="button" id={ghost ? undefined : "loop-conflict-replace"} tabIndex={ghost ? -1 : undefined} className={`${btn.cta} flex-col !items-center !gap-0 py-2`} onClick={() => !ghost && list.length > 0 && onChoose(answer("replace", list[0]))}>
+          <span>{L("Зберегти тільки новий", "Save only the new loop")}</span>
+          <span className="text-xs font-normal opacity-85">{list.length > 0 ? L(`замінить «${loopLabel(ex[list[0]], list[0], lang)}»`, `replaces “${loopLabel(ex[list[0]], list[0], lang)}”`) : "\u00a0"}</span>
+        </button>
+      ) : list.map((i) => (
+        <button key={i} type="button" id={ghost ? undefined : `loop-conflict-replace-${i}`} tabIndex={ghost ? -1 : undefined} className={`${btn.cta} flex-col !items-center !gap-0 py-2`} onClick={() => !ghost && onChoose(answer("replace", i))}>
+          <span>{L("Зберегти замість", "Save instead of")} «{loopLabel(ex[i], i, lang)}»</span>
+          <span className="text-xs font-normal opacity-85">{L(`такти ${barsOf(ex[i])}; інші цикли лишаться`, `bars ${barsOf(ex[i])}; the other loops stay`)}</span>
+        </button>
+      ))}
+      <button type="button" id={ghost ? undefined : "loop-conflict-separate"} tabIndex={ghost ? -1 : undefined} className={`${btn.neutral} !text-sm`} disabled={full} onClick={() => !ghost && onChoose(answer("separate"))}>
+        {L("Зберегти новий як окремий", "Save the new loop as a separate one")}
+      </button>
+      <button type="button" id={ghost ? undefined : "loop-conflict-cancel"} tabIndex={ghost ? -1 : undefined} className={`${btn.neutral} !text-sm`} onClick={() => !ghost && onChoose(null)}>
+        {L("Скасувати", "Cancel")}
+      </button>
+    </>
+  );
+
   return (
     <Modal id="loop-conflict-dialog" width="xl" role="alertdialog" onClose={() => onChoose(null)}>
       <h3 className="text-base font-bold">
@@ -189,41 +212,33 @@ export function LoopConflictDialog(props: {
         ))}
       </div>
 
-      {resolved ? (
-        <p className="text-sm font-semibold text-emerald-600" role="status">{L("Цикли більше не накладаються.", "The loops no longer overlap.")}</p>
-      ) : (
-        <p className="text-sm text-ink-2" role="status">
-          {L(`Спільні такти: ${commonBars}.`, `Shared bars: ${commonBars}.`)} {L("Потягніть межі циклів на хвилі, щоб розсунути їх.", "Drag the edges of the loops on the waveform to move them apart.")}
+      {/* The two messages share one cell, so the dialog keeps its height whichever one is shown (the other is only invisible) */}
+      <div className="grid">
+        <div className={`col-start-1 row-start-1 ${resolved ? "" : "invisible"}`} aria-hidden={!resolved}>
+          <p className="text-sm font-semibold text-emerald-600" role="status">{L("Цикли більше не накладаються.", "The loops no longer overlap.")}</p>
+        </div>
+        <div className={`col-start-1 row-start-1 ${resolved ? "invisible" : ""}`} aria-hidden={resolved}>
+          <p className="text-sm text-ink-2" role="status">
+            {L(`Спільні такти: ${commonBars}.`, `Shared bars: ${commonBars}.`)} {L("Потягніть межі циклів на хвилі, щоб розсунути їх.", "Drag the edges of the loops on the waveform to move them apart.")}
         </p>
-      )}
+        </div>
+      </div>
       {full && <p className="text-xs text-ink-3">{L("Усі три місця для циклів зайняті.", "All three loop places are taken.")}</p>}
 
-      <div className="flex flex-col gap-2">
-        {resolved ? (
-          <button type="button" id="loop-conflict-save" className={btn.cta} disabled={full} onClick={() => onChoose(answer("separate"))}>
+      {/* The buttons: the tallest state (one button per overlapped loop + "separate" + "cancel") is laid out invisibly and sets the size */}
+      <div className="grid">
+        <div className="col-start-1 row-start-1 invisible flex flex-col gap-2" aria-hidden="true">{unresolvedButtons(hits.length > 1 ? hits : hits.slice(0, 1), hits.length <= 1, true)}</div>
+        <div className={`col-start-1 row-start-1 self-end flex flex-col gap-2 ${resolved ? "" : "invisible"}`} aria-hidden={!resolved}>
+          <button type="button" id="loop-conflict-save" className={btn.cta} disabled={full || !resolved} onClick={() => onChoose(answer("separate"))}>
             {L("Зберегти цикл", "Save the loop")}
           </button>
-        ) : (
-          <>
-            {touching.length === 1 ? (
-              <button type="button" id="loop-conflict-replace" className={`${btn.cta} flex-col !items-center !gap-0 py-2`} onClick={() => onChoose(answer("replace", touching[0]))}>
-                <span>{L("Зберегти тільки новий", "Save only the new loop")}</span>
-                <span className="text-xs font-normal opacity-85">{L(`замінить «${loopLabel(ex[touching[0]], touching[0], lang)}»`, `replaces “${loopLabel(ex[touching[0]], touching[0], lang)}”`)}</span>
-              </button>
-            ) : touching.map((i) => (
-              <button key={i} type="button" id={`loop-conflict-replace-${i}`} className={`${btn.cta} flex-col !items-center !gap-0 py-2`} onClick={() => onChoose(answer("replace", i))}>
-                <span>{L("Зберегти замість", "Save instead of")} «{loopLabel(ex[i], i, lang)}»</span>
-                <span className="text-xs font-normal opacity-85">{L(`такти ${barsOf(ex[i])}; інші цикли лишаться`, `bars ${barsOf(ex[i])}; the other loops stay`)}</span>
-              </button>
-            ))}
-            <button type="button" id="loop-conflict-separate" className={btn.neutral} disabled={full} onClick={() => onChoose(answer("separate"))}>
-              {L("Зберегти новий як окремий", "Save the new loop as a separate one")}
-            </button>
-          </>
-        )}
-        <button type="button" id="loop-conflict-cancel" className={btn.neutral} onClick={() => onChoose(null)}>
-          {L("Скасувати", "Cancel")}
-        </button>
+          <button type="button" id="loop-conflict-cancel" className={`${btn.neutral} !text-sm`} disabled={!resolved} onClick={() => onChoose(null)}>
+            {L("Скасувати", "Cancel")}
+          </button>
+        </div>
+        <div className={`col-start-1 row-start-1 self-end flex flex-col gap-2 ${resolved ? "invisible" : ""}`} aria-hidden={resolved}>
+          {unresolvedButtons(touching, touching.length === 1, false)}
+        </div>
       </div>
     </Modal>
   );

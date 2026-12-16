@@ -5,6 +5,7 @@ import { BeatPracticeLogo } from './components/BeatPracticeLogo';
 import { CoverPlaceholder } from './components/CoverPlaceholder';
 import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
+import { Toast } from './components/Toast';
 import { LoopsPanel } from './components/LoopsPanel';
 import { StemsPanel } from './components/StemsPanel';
 import { ClickMetronomePanel } from './components/ClickMetronomePanel';
@@ -17,6 +18,7 @@ import { ModelsBanner } from './components/ModelsBanner';
 import { Slider } from './components/Slider';
 import { WindowControls } from './components/WindowControls';
 import { isDesktop } from './platform';
+import { startWindowState } from './platform/windowState';
 import { AboutDialog } from './components/AboutDialog';
 import { usePlayer } from './player/usePlayer';
 import { PlaylistItem, ThemeMode } from './types';
@@ -185,6 +187,13 @@ export default function App() {
   const [mixerOpen, setMixerOpen] = useState<boolean>(() => {
     try { return localStorage.getItem('beatpractice_mixer_open') === '1'; } catch { return false; }
   });
+  // desktop: opens maximized; the size and place of the last session come back if the person had set them
+  useEffect(() => {
+    if (!isDesktop) return;
+    let off: (() => void) | undefined; let dead = false;
+    startWindowState().then((f) => { if (dead) f(); else off = f; }).catch(() => {});
+    return () => { dead = true; off?.(); };
+  }, []);
   const toggleMixer = () => setMixerOpen((v) => {
     try { localStorage.setItem('beatpractice_mixer_open', v ? '0' : '1'); } catch { /* ignore */ }
     return !v;
@@ -377,6 +386,7 @@ export default function App() {
             playlist={playlist.map((it) => ({ ...it, trackInfo: { ...it.trackInfo, duration: it.trackInfo.duration / (it.speed > 0 ? it.speed : 1) } }))}
             activeTrackId={activeTrackId}
             isPlaying={isPlaying}
+            bgProgress={player.bgProgress}
             onSelectTrack={handleSelectTrackFromPlaylist}
             onRemoveTrack={handleRemoveTrackFromPlaylist}
             onOpenAddFiles={openFilesDialog}
@@ -656,6 +666,7 @@ export default function App() {
                 selectedLoop={player.selectedLoop}
                 maxLoops={3}
                 onRemoveLoop={(i) => void player.removeLoop(i)}
+                onActivateLoop={(i) => void player.activateLoop(i)}
                 stemPeaks={player.stemPeaks}
                 stemGains={player.stemEffectiveGains}
                 onSeek={handleSeek}
@@ -755,6 +766,13 @@ export default function App() {
         </main>
       </div>
 
+      <Toast
+        notice={player.notice}
+        lang={lang}
+        actionLabel={lang === 'en' ? 'Open' : 'Відкрити'}
+        onAction={(n) => { const it = player.playlist.find((p) => p.id === n.trackId); if (it) player.selectTrack(it, true); }}
+        onClose={player.dismissNotice}
+      />
       {aboutOpen && <AboutDialog lang={lang} onClose={() => setAboutOpen(false)} />}
       {tempoMapOpen && track && (
         <TempoMapDialog

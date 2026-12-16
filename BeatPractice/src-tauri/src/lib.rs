@@ -68,6 +68,14 @@ struct StemsInfo {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct BgStatus {
+    state: i32,      // 0 unknown, 1 queued, 2 running, 3 done, 4 failed
+    progress: f32,
+    error: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CountInNow {
     beat: i32,
     total: i32,
@@ -173,6 +181,57 @@ fn core_load(app: AppHandle, state: State<AppState>, dir: String) -> Result<(), 
 #[tauri::command]
 fn core_open_file(state: State<AppState>, path: String) -> Result<bool, String> {
     with_core(&state, |c| c.open_file(&path))
+}
+
+/// Starts the analysis of another song in the background. 1 = nothing to do, 0 = started / queued, -1 = not supported.
+#[tauri::command]
+fn core_bg_start(state: State<AppState>, path: String) -> Result<i32, String> {
+    with_core(&state, |c| c.bg_start(&path))
+}
+
+#[tauri::command]
+fn core_abort_open(state: State<AppState>) -> Result<(), String> {
+    with_core(&state, |c| c.abort_open())
+}
+
+#[tauri::command]
+fn core_bg_status(state: State<AppState>, path: String) -> Result<BgStatus, String> {
+    with_core(&state, |c| {
+        let (state, progress, error) = c.bg_status(&path);
+        BgStatus { state, progress, error }
+    })
+}
+
+/// Opens the folder of a saved file in the file manager; the file is selected when `select` is true and it exists.
+#[tauri::command]
+fn reveal_in_folder(path: String, select: bool) -> Result<(), String> {
+    use std::process::Command;
+    let p = std::path::PathBuf::from(&path);
+    let dir = if p.is_dir() { p.clone() } else { p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| p.clone()) };
+    let select = select && p.is_file();
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut c = Command::new("explorer");
+        if select {
+            c.raw_arg(format!("/select,\"{}\"", path.replace('/', "\\")));
+        } else {
+            c.arg(&dir);
+        }
+        c.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut c = Command::new("open");
+        if select { c.arg("-R").arg(&p); } else { c.arg(&dir); }
+        c.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        let _ = select;
+        Command::new("xdg-open").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -585,6 +644,10 @@ pub fn run() {
             core_init,
             core_load,
             core_open_file,
+            reveal_in_folder,
+            core_bg_start,
+            core_abort_open,
+            core_bg_status,
             core_unload,
             core_snapshot,
             core_caps,

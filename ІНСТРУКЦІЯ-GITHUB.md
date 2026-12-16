@@ -28,8 +28,8 @@ git push -u origin main
 
 ## 2. Збірка
 У репозиторії відкрийте вкладку **Actions**, оберіть потрібний процес, натисніть **Run workflow**:
-- **Windows installer**: артефакт `BeatPractice-Windows-installer` (файл `BeatPractice_1.0.0_x64-setup.exe`);
-- **macOS installers**: артефакти `BeatPractice-macOS-arm64` (Mac на Apple Silicon, M1 і новіші) та `BeatPractice-macOS-x86_64` (Mac на Intel), файли `BeatPractice_1.0.0_aarch64.dmg` і `BeatPractice_1.0.0_x64.dmg`.
+- **Windows installer**: артефакт `BeatPractice-<версія>-Windows-installer` (файл `BeatPractice_1.0.0_x64-setup.exe`);
+- **macOS installers**: артефакти `BeatPractice-<версія>-macOS-arm64` (Mac на Apple Silicon, M1 і новіші) та `BeatPractice-<версія>-macOS-x86_64` (Mac на Intel), файли `BeatPractice_1.0.0_aarch64.dmg` і `BeatPractice_1.0.0_x64.dmg`.
 
 Перша збірка триває 25–50 хвилин, наступні швидші (кешуються Rust і нейромережі). Готові файли лежать унизу сторінки збірки, у розділі **Artifacts**.
 Збірка також запускається автоматично, коли ви створюєте мітку версії (`git tag v1.0.0` і `git push --tags`).

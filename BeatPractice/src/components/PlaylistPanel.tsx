@@ -14,6 +14,8 @@ interface PlaylistPanelProps {
   playlist: PlaylistItem[];
   activeTrackId: string | null;
   isPlaying: boolean;
+  /** tracks being analysed in the background while another track plays: id -> 0..1 */
+  bgProgress?: Record<string, number>;
   onSelectTrack: (item: PlaylistItem) => void;
   onRemoveTrack: (id: string, e: React.MouseEvent) => void;
   onOpenAddFiles: () => void;
@@ -70,6 +72,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   playlist,
   activeTrackId,
   isPlaying,
+  bgProgress,
   onSelectTrack,
   onRemoveTrack,
   onOpenAddFiles,
@@ -429,6 +432,11 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                       {displayName(item)}
                     </p>
                     <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
+                      {bgProgress && item.id in bgProgress && (
+                        <span className="font-semibold text-accent-text" title={lang === 'en' ? 'Being analysed in the background' : 'Аналізується у фоні'}>
+                          {lang === 'en' ? 'analysing' : 'аналіз'} {Math.round((bgProgress[item.id] ?? 0) * 100)}%
+                        </span>
+                      )}
                       <span>{formatDuration(item.trackInfo.duration)}</span>
                       <span>•</span>
                       <span className={`font-semibold ${isActive ? 'font-bold text-ink-2' : 'text-ink-3'}`}>

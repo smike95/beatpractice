@@ -41,7 +41,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
   return (
     <div
       id="dual-volume-mixer"
-      className="border rounded-xl px-3 sm:px-4 py-2 shadow-2xs flex flex-wrap items-center justify-between gap-2.5 text-xs select-none bg-canvas/80 border-line/90"
+      className="border rounded-xl px-3 sm:px-4 py-1.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs select-none bg-canvas/80 border-line/90"
     >
       <button
         type="button"
@@ -59,7 +59,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
 
       <div className="flex-1 min-w-[260px] sm:min-w-[500px] grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 items-center">
         {/* Track Volume Channel */}
-        <div className="flex items-center gap-2 px-3 py-0.5 sm:py-2 rounded-lg border mixer-channel-box shadow-2xs bg-surface/90 border-line/80">
+        <div className="flex items-center gap-2 px-3 py-0.5 sm:py-1 rounded-lg border mixer-channel-box shadow-2xs bg-surface/90 border-line/80">
           <button
             type="button"
             onClick={onTrackMuteToggle}
@@ -89,7 +89,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
         </div>
 
         {/* Metronome Volume Channel */}
-        <div className="flex items-center gap-2 px-3 py-0.5 sm:py-2 rounded-lg border mixer-channel-box shadow-2xs bg-surface/90 border-line/80">
+        <div className="flex items-center gap-2 px-3 py-0.5 sm:py-1 rounded-lg border mixer-channel-box shadow-2xs bg-surface/90 border-line/80">
           <button
             type="button"
             onClick={onMetronomeToggle}
@@ -120,7 +120,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
       </div>
 
       {expanded && (
-        <div id="mixer-details" className="basis-full w-full pt-1">
+        <div id="mixer-details" className="basis-full w-full">
           {children}
         </div>
       )}

@@ -22,6 +22,14 @@ BC_API void       bc_destroy(bc_player*);
 
 /* opening is asynchronous: poll bc_state / bc_progress. Returns 1 if started, 0 if busy. */
 BC_API int         bc_open_file(bc_player*, const char* path);
+/* background analysis of ANOTHER song while the current one keeps playing. bc_bg_start: 1 = nothing to do (already analysed, or a pack),
+   0 = queued / running, -1 = not supported (no analysis in this build, or low-memory mode). Afterwards bc_open_file() of that song takes
+   about a second. bc_bg_status: 0 unknown, 1 queued, 2 running (*progress 0..1), 3 done, 4 failed (err gets the reason, at most errCap-1 bytes).
+   progress and err may be NULL. */
+/* leaves the song that is being decoded / analysed (state becomes IDLE) so that another one can be opened at once */
+BC_API void        bc_abort_open(bc_player*);
+BC_API int         bc_bg_start(bc_player*, const char* path);
+BC_API int         bc_bg_status(bc_player*, const char* path, float* progress, char* err, int errCap);
 BC_API void        bc_unload(bc_player*);               /* forget the current song (no-op while loading) */
 BC_API int         bc_state(bc_player*);
 BC_API float       bc_progress(bc_player*);            /* 0..1 */

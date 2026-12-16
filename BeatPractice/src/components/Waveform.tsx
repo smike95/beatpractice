@@ -5,6 +5,7 @@ import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
 import { useAccentRgb } from "../utils/accent";
 import { TempoSection } from "../utils/sections";
+import { Switch } from "./Switch";
 
 type Lang = "uk" | "en";
 
@@ -32,6 +33,8 @@ interface Props {
   onUpdateLoop?: (idx: number, slot: LoopSlot) => void;   // a loop edge was moved with its handle
   maxLoops: number;                       // dragging makes a new loop while there is room for one
   onRemoveLoop: (index: number) => void;
+  /** turns a loop on (its index) or off (null) right on the waveform */
+  onActivateLoop?: (index: number | null) => void;
   onJumpBar: (dir: -1 | 1) => void;
 }
 
@@ -122,7 +125,7 @@ export function drawPeaks(
 export function Waveform(props: Props) {
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
   const { stemPeaks, stemGains } = props;
-  const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop } = props;
+  const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
 
@@ -663,22 +666,34 @@ export function Waveform(props: Props) {
           onPointerUp={onPointerUp}
           onWheel={onWheelMain}
         />
-        {/* a trash can at the right edge of every loop; when the loop is too narrow for it, it sits just outside the loop */}
+        {/* at the right edge of every loop: the trash can on top and the on/off switch (the one of the design system) at the bottom;
+            when the loop is too narrow for them, they sit just outside the loop */}
         {song && duration > 0 && loops.map((l, i) => {
           const x = ((l.start - viewStart) / viewDur) * mainW, x1 = ((l.end - viewStart) / viewDur) * mainW;
           if (x1 < 0 || x > mainW) return null;                                   // the loop is out of the view
-          const BTN = 28, GAP = 6;
-          const fitsInside = x1 - x >= BTN + 2 * GAP + 8;
-          const rawLeft = fitsInside ? Math.min(x1, mainW) - BTN - GAP : (x1 + GAP + BTN <= mainW - 2 ? x1 + GAP : x - BTN - GAP);
-          const left = Math.max(4, Math.min(mainW - BTN - 4, rawLeft));
+          const BTN = 28, GAP = 6, W = onActivateLoop ? 44 : BTN;                 // 44 = the width of the switch
+          const fitsInside = x1 - x >= W + 2 * GAP + 8;
+          const rawLeft = fitsInside ? Math.min(x1, mainW) - W - GAP : (x1 + GAP + W <= mainW - 2 ? x1 + GAP : x - W - GAP);
+          const left = Math.max(4, Math.min(mainW - W - 4, rawLeft));
           const lc = loopColor(i, isDark);
+          const on = activeLoop === i;
+          const name = loopLabel(l, i, lang);
           return (
-            <button key={i} type="button" aria-label={`${L("Видалити цикл", "Delete loop")} ${loopLabel(l, i, lang)}`} title={`${L("Видалити цикл", "Delete loop")}: ${loopLabel(l, i, lang)}`}
-              onClick={() => onRemoveLoop(i)}
-              style={{ left, top: RULER_H + 6, background: lc.solid, color: lc.text }}
-              className="absolute w-7 h-7 rounded-lg flex items-center justify-center shadow cursor-pointer opacity-90 hover:opacity-100">
-              <Trash2 className="w-4 h-4" />
-            </button>
+            <div key={i} style={{ left, top: RULER_H + 6, width: W, height: MAIN_H - RULER_H - 12 }} className="pointer-events-none absolute flex flex-col items-end justify-between">
+              <button type="button" aria-label={`${L("Видалити цикл", "Delete loop")} ${name}`} title={`${L("Видалити цикл", "Delete loop")}: ${name}`}
+                onClick={() => onRemoveLoop(i)}
+                style={{ background: lc.solid, color: lc.text }}
+                className="pointer-events-auto w-7 h-7 rounded-lg flex items-center justify-center shadow cursor-pointer opacity-90 hover:opacity-100">
+                <Trash2 className="w-4 h-4" />
+              </button>
+              {onActivateLoop && (
+                <span className="pointer-events-auto inline-flex rounded-full shadow ring-1 ring-black/20">
+                  <Switch checked={on} onChange={(v) => onActivateLoop(v ? i : null)}
+                    label={`${on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")} ${name}`}
+                    title={`${on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")}: ${name}`} />
+                </span>
+              )}
+            </div>
           );
         })}
         {/* handles on both edges of every loop (and a preview of the span while an edge is dragged) */}

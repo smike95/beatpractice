@@ -19,6 +19,11 @@ struct StemSet {
     std::vector<std::vector<int16_t>> pcm;   // per track, planar: left channel (frames) then right channel (frames)
     bool save(const std::string& path) const;
     bool load(const std::string& path);
+    // Cache files are written to "<path>.tmp" and then moved to <path>. Both use UTF-8 paths that may hold non-ASCII
+    // characters (a song name) on Windows. commit() replaces an existing file; returns false when the move failed.
+    static bool commit(const std::string& tmpPath, const std::string& path);
+    // Recovers a cache that was fully written to "<path>.tmp" but never moved (older versions could not move it on Windows).
+    static void adoptTmp(const std::string& path);
 };
 
 std::vector<std::string> defaultSourceNames(int count);
@@ -43,5 +48,20 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+
+// True when "all selected parts mixed into one file" is just the song itself: every part of the song is selected exactly once and
+// none is turned up or down. The parts are only an approximation of the song (the separation leaves errors), so in that case the
+// original mix must be exported, not the parts added up again.
+inline bool stemsAreWholeMix(const std::vector<int>& idx, const std::vector<float>& gains, size_t partCount) {
+    if (partCount == 0 || idx.size() != partCount || gains.size() != idx.size()) return false;
+    std::vector<char> seen(partCount, 0);
+    for (size_t n = 0; n < idx.size(); ++n) {
+        if (idx[n] < 0 || (size_t)idx[n] >= partCount || seen[(size_t)idx[n]]) return false;
+        seen[(size_t)idx[n]] = 1;
+        if (gains[n] < 0.9999f || gains[n] > 1.0001f) return false;
+    }
+    return true;
+}
 
 } // namespace beatcore

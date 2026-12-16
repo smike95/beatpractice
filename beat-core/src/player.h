@@ -53,6 +53,15 @@ public:
     ~Player();
 
     bool openFile(const std::string& path);      // false if a file is still being processed
+    // Leaves the song that is being decoded / analysed (the player becomes Idle; whatever was done is thrown away). Used to open another
+    // song at once; the abandoned one can be continued with bgAnalyzeStart(). No effect in any other state.
+    void abortOpen();
+    // Background analysis: the rhythm of ANOTHER song is analysed (and stored in the cache) while the current song keeps playing.
+    // Returns 1 when nothing has to be done (cached, or a .beatpack), 0 when queued / running, -1 when not supported
+    // (no analysis in this build, or low-memory mode). Afterwards openFile() of that song takes about a second.
+    int bgAnalyzeStart(const std::string& path);
+    // 0 unknown, 1 queued, 2 running (progress 0..1), 3 done, 4 failed (err = the reason). progress / err may be null.
+    int bgAnalyzeStatus(const std::string& path, float* progress, std::string* err) const;
     void unload();                               // drop the current song (stops sound); ignored while a file is being processed
     PlayerState state() const;
     float progress() const;                      // 0..1 while Decoding/Analyzing

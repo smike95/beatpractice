@@ -110,6 +110,10 @@ pub struct Core {
     set_click_subdivision: Option<unsafe extern "C" fn(P, c_int)>,
     click_sound_count: Option<unsafe extern "C" fn() -> c_int>,
     set_meter_mode: Option<unsafe extern "C" fn(P, c_int) -> c_int>,
+    // analysis of ANOTHER song in the background while the current one plays (newer cores)
+    abort_open: Option<unsafe extern "C" fn(P)>,
+    bg_start: Option<unsafe extern "C" fn(P, *const c_char) -> c_int>,
+    bg_status: Option<unsafe extern "C" fn(P, *const c_char, *mut c_float, *mut c_char, c_int) -> c_int>,
     // stem separation (core with htdemucs support)
     stems_available: Option<unsafe extern "C" fn(P) -> c_int>,
     stems_cached: Option<unsafe extern "C" fn(P) -> c_int>,
@@ -272,6 +276,9 @@ impl Core {
                 set_click_subdivision: opt_sym!(lib, "bc_set_click_subdivision", unsafe extern "C" fn(P, c_int)),
                 click_sound_count: opt_sym!(lib, "bc_click_sound_count", unsafe extern "C" fn() -> c_int),
                 set_meter_mode: opt_sym!(lib, "bc_set_meter_mode", unsafe extern "C" fn(P, c_int) -> c_int),
+                abort_open: opt_sym!(lib, "bc_abort_open", unsafe extern "C" fn(P)),
+                bg_start: opt_sym!(lib, "bc_bg_start", unsafe extern "C" fn(P, *const c_char) -> c_int),
+                bg_status: opt_sym!(lib, "bc_bg_status", unsafe extern "C" fn(P, *const c_char, *mut c_float, *mut c_char, c_int) -> c_int),
                 stems_available: opt_sym!(lib, "bc_stems_available", unsafe extern "C" fn(P) -> c_int),
                 stems_cached: opt_sym!(lib, "bc_stems_cached", unsafe extern "C" fn(P) -> c_int),
                 stems_start: opt_sym!(lib, "bc_stems_start", unsafe extern "C" fn(P) -> c_int),
@@ -360,6 +367,31 @@ impl Core {
     /// Meter recognition mode (0 automatic, 1 sensitive, 2 strict). None = the library is too old to offer it.
     pub fn has_meter_modes(&self) -> bool { self.set_meter_mode.is_some() }
     pub fn set_meter_mode(&self, mode: i32) -> bool { self.set_meter_mode.map_or(false, |f| unsafe { f(self.p, mode) } != 0) }
+
+    // ---- analysis of another song in the background ------------------------------------------------
+    /// Leaves the song that is being decoded / analysed, so that another one can be opened at once (newer cores only).
+    pub fn abort_open(&self) {
+        if let Some(f) = self.abort_open { unsafe { f(self.p) } }
+    }
+    /// 1 nothing to do (already analysed), 0 queued / running, -1 not supported (old core, or no analysis in this core)
+    pub fn bg_start(&self, path: &str) -> i32 {
+        match (self.bg_start, CString::new(path)) {
+            (Some(f), Ok(c)) => unsafe { f(self.p, c.as_ptr()) },
+            _ => -1,
+        }
+    }
+    /// (state, progress, error): state 0 unknown, 1 queued, 2 running, 3 done, 4 failed
+    pub fn bg_status(&self, path: &str) -> (i32, f32, String) {
+        let (f, c) = match (self.bg_status, CString::new(path)) {
+            (Some(f), Ok(c)) => (f, c),
+            _ => return (0, 0.0, String::new()),
+        };
+        let mut progress: c_float = 0.0;
+        let mut buf = vec![0 as c_char; 512];
+        let st = unsafe { f(self.p, c.as_ptr(), &mut progress, buf.as_mut_ptr(), buf.len() as c_int) };
+        let err = unsafe { CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned() };
+        (st, progress, err)
+    }
 
     // ---- stems -----------------------------------------------------------------------------------
     /// True when the loaded library knows about stem separation at all.
