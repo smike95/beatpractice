@@ -11,6 +11,7 @@ extern "C" {
 bc_player* bc_create(const char* m, const char* c) { try { return new bc_player(m, c); } catch (...) { return nullptr; } }
 void bc_destroy(bc_player* h) { delete h; }
 int bc_open_file(bc_player* h, const char* path) { return h && path && h->p.openFile(path) ? 1 : 0; }
+void bc_abort_open(bc_player* h) { if (h) h->p.abortOpen(); }
 int bc_bg_start(bc_player* h, const char* path) { return h && path ? h->p.bgAnalyzeStart(path) : -1; }
 int bc_bg_status(bc_player* h, const char* path, float* progress, char* err, int errCap) {
     if (progress) *progress = 0.f;

@@ -190,6 +190,11 @@ fn core_bg_start(state: State<AppState>, path: String) -> Result<i32, String> {
 }
 
 #[tauri::command]
+fn core_abort_open(state: State<AppState>) -> Result<(), String> {
+    with_core(&state, |c| c.abort_open())
+}
+
+#[tauri::command]
 fn core_bg_status(state: State<AppState>, path: String) -> Result<BgStatus, String> {
     with_core(&state, |c| {
         let (state, progress, error) = c.bg_status(&path);
@@ -608,6 +613,7 @@ pub fn run() {
             core_load,
             core_open_file,
             core_bg_start,
+            core_abort_open,
             core_bg_status,
             core_unload,
             core_snapshot,

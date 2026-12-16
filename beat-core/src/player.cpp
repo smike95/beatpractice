@@ -70,7 +70,8 @@ void lowerThreadPriority() {
     setpriority(PRIO_PROCESS, 0, 10);                          // on Linux 0 = the calling thread
 #endif
 }
-struct BgStopped {};   // thrown from the progress callback to end a background analysis early
+struct BgStopped {};
+struct OpenAborted {};   // thrown while a song is being opened when abortOpen() asks to leave it   // thrown from the progress callback to end a background analysis early
 }
 
 struct Player::Impl {
@@ -309,6 +310,7 @@ struct Player::Impl {
     mutable std::mutex bgMu; std::condition_variable bgCv;
     std::deque<std::string> bgQueue; std::map<std::string, BgEntry> bgMap;
     std::atomic<bool> bgStop{false};
+    std::atomic<bool> abortOpen{false};            // set by Player::abortOpen(): the song that is being opened is left
     std::mutex analysisMu;                         // only one network (about 1 GB) lives at a time: the foreground song or a background one
 
     void bgSet(const std::string& path, int st, float p, const std::string& e = std::string()) {
@@ -547,9 +549,11 @@ struct Player::Impl {
             songPath = path; songGen++;
             std::vector<float> stereo = decodeAudioFile(path, 2, kEngineRate);
             if (stereo.size() < 2 * kEngineRate) return fail("Cannot decode this file (or it is shorter than 1 second).");
+            if (abortOpen) throw OpenAborted();
             prog = 0.04f;
             std::vector<float> mono = decodeAudioFile(path, 1, kSampleRate);
             if (mono.empty()) return fail("Cannot decode this file.");
+            if (abortOpen) throw OpenAborted();
             prog = 0.08f;
 
             // The original song can be played while the rhythm is still being analysed: the engine is published now
@@ -577,7 +581,8 @@ struct Player::Impl {
             if (act.load(cacheFile)) { cached = true; }
             else {
                 state = (int)PlayerState::Analyzing;
-                std::lock_guard<std::mutex> net(analysisMu);           // waits while a background analysis holds the network
+                std::unique_lock<std::mutex> net(analysisMu, std::defer_lock);   // waits while a background analysis holds the network
+                while (!net.try_lock()) { if (abortOpen) throw OpenAborted(); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
                 if (act.load(cacheFile)) { cached = true; }            // ... which may have made exactly this analysis
                 else {
                     if (!analyzer) {
@@ -585,7 +590,7 @@ struct Player::Impl {
                         analyzer.reset(new BeatAnalyzer(melP, netP));
                     }
                     prog = 0.15f;
-                    act = analyzer->computeActivations(mono.data(), mono.size(), [this](float p) { prog = 0.15f + 0.85f * p; });
+                    act = analyzer->computeActivations(mono.data(), mono.size(), [this](float p) { prog = 0.15f + 0.85f * p; if (abortOpen.load()) throw OpenAborted(); });
                     analyzer.reset();   // free the network (~1 GB): it is needed only while a song is being analysed
                     bcpath::makeDir(cacheDir); act.save(cacheFile);
                 }
@@ -599,6 +604,7 @@ struct Player::Impl {
             { std::lock_guard<std::mutex> l(mu); map = bm; }
             earlyPublished = false;
             prog = 1.f; state = (int)PlayerState::Ready;
+        } catch (const OpenAborted&) { earlyPublished = false; prog = 0.f; state = (int)PlayerState::Idle;
         } catch (const std::exception& ex) { fail(std::string("Analysis failed: ") + ex.what()); }
 #endif
     }
@@ -624,6 +630,15 @@ bool Player::openFile(const std::string& path) {
     m.state = (int)PlayerState::Decoding;
     m.worker = std::thread([this, path] { impl_->run(path); });
     return true;
+}
+void Player::abortOpen() {
+    auto& m = *impl_;
+    const int st = m.state.load();
+    if (st != (int)PlayerState::Decoding && st != (int)PlayerState::Analyzing) return;
+    m.abortOpen = true;
+    if (m.worker.joinable()) m.worker.join();
+    m.abortOpen = false;
+    m.state = (int)PlayerState::Idle;
 }
 int Player::bgAnalyzeStart(const std::string& path) {
 #ifndef BEATCORE_WITH_ANALYSIS

@@ -178,10 +178,10 @@ export function LoopConflictDialog(props: {
           <span className="text-xs font-normal opacity-85">{L(`такти ${barsOf(ex[i])}; інші цикли лишаться`, `bars ${barsOf(ex[i])}; the other loops stay`)}</span>
         </button>
       ))}
-      <button type="button" id={ghost ? undefined : "loop-conflict-separate"} tabIndex={ghost ? -1 : undefined} className={btn.neutral} disabled={full} onClick={() => !ghost && onChoose(answer("separate"))}>
+      <button type="button" id={ghost ? undefined : "loop-conflict-separate"} tabIndex={ghost ? -1 : undefined} className={`${btn.neutral} !text-sm`} disabled={full} onClick={() => !ghost && onChoose(answer("separate"))}>
         {L("Зберегти новий як окремий", "Save the new loop as a separate one")}
       </button>
-      <button type="button" id={ghost ? undefined : "loop-conflict-cancel"} tabIndex={ghost ? -1 : undefined} className={btn.neutral} onClick={() => !ghost && onChoose(null)}>
+      <button type="button" id={ghost ? undefined : "loop-conflict-cancel"} tabIndex={ghost ? -1 : undefined} className={`${btn.neutral} !text-sm`} onClick={() => !ghost && onChoose(null)}>
         {L("Скасувати", "Cancel")}
       </button>
     </>
@@ -232,7 +232,7 @@ export function LoopConflictDialog(props: {
           <button type="button" id="loop-conflict-save" className={btn.cta} disabled={full || !resolved} onClick={() => onChoose(answer("separate"))}>
             {L("Зберегти цикл", "Save the loop")}
           </button>
-          <button type="button" id="loop-conflict-cancel" className={btn.neutral} disabled={!resolved} onClick={() => onChoose(null)}>
+          <button type="button" id="loop-conflict-cancel" className={`${btn.neutral} !text-sm`} disabled={!resolved} onClick={() => onChoose(null)}>
             {L("Скасувати", "Cancel")}
           </button>
         </div>

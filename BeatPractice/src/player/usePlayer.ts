@@ -530,6 +530,17 @@ export function usePlayer() {
     if (!requestedId.current || requestedId.current === item.id || !(busy || listening)) return false;
     if (bgJobs.current.has(item.id)) return true;                    // already on its way
     const r = await core.bgStart(item.path).catch(() => -1);
+    if (r === 1 && busy) {
+      // The chosen track is already analysed, but the core is busy with a track that was opened a moment ago: leave that one (it goes on
+      // in the background, the progress shows in the playlist) and open the chosen one at once.
+      const left = playlistRef.current.find((p) => p.id === requestedId.current);
+      await core.abortOpen().catch(() => {});
+      if (left && (await core.bgStart(left.path).catch(() => -1)) === 0) {
+        bgJobs.current.set(left.id, left.path);
+        setBgProgress((m) => ({ ...m, [left.id]: 0 }));
+      }
+      return false;
+    }
     if (r !== 0) return false;                                       // 1: already analysed (open it now), -1: not supported
     bgJobs.current.set(item.id, item.path);
     void startRecognitionRef.current(item.id);                       // artist, title and cover are looked up meanwhile
@@ -551,13 +562,8 @@ export function usePlayer() {
         if (st.state === 4) { finish(); notify(`Не вдалося проаналізувати «${item.name}»: ${st.error}`, "error"); continue; }
         if (st.state === 3) {
           finish();
-          if (!snapRef.current?.playing) {                               // nothing is sounding: the track the user chose can open now
-            core.pause().catch(() => {});
-            setActiveId(id);
-            void openTrack(item);
-          } else {
-            notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "info", id);
-          }
+          // never switch tracks by itself: the person may be listening to (or about to play) another one
+          notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "info", id);
           continue;
         }
         setBgProgress((m) => (m[id] === st.progress ? m : { ...m, [id]: st.progress }));

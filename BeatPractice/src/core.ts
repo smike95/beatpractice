@@ -124,6 +124,8 @@ export const core = {
   load: (dir: string) => invoke<void>("core_load", { dir }),
   openFile: (path: string) => invoke<boolean>("core_open_file", { path }),
   /** 1 = nothing to do (already analysed), 0 = queued / running, -1 = not supported by this core */
+  /** leaves the track that is being decoded / analysed, so that another one can be opened at once */
+  abortOpen: () => invoke<void>("core_abort_open"),
   bgStart: (path: string) => invoke<number>("core_bg_start", { path }),
   bgStatus: (path: string) => invoke<BgStatus>("core_bg_status", { path }),
   unload: () => invoke<void>("core_unload"),

@@ -111,6 +111,7 @@ pub struct Core {
     click_sound_count: Option<unsafe extern "C" fn() -> c_int>,
     set_meter_mode: Option<unsafe extern "C" fn(P, c_int) -> c_int>,
     // analysis of ANOTHER song in the background while the current one plays (newer cores)
+    abort_open: Option<unsafe extern "C" fn(P)>,
     bg_start: Option<unsafe extern "C" fn(P, *const c_char) -> c_int>,
     bg_status: Option<unsafe extern "C" fn(P, *const c_char, *mut c_float, *mut c_char, c_int) -> c_int>,
     // stem separation (core with htdemucs support)
@@ -275,6 +276,7 @@ impl Core {
                 set_click_subdivision: opt_sym!(lib, "bc_set_click_subdivision", unsafe extern "C" fn(P, c_int)),
                 click_sound_count: opt_sym!(lib, "bc_click_sound_count", unsafe extern "C" fn() -> c_int),
                 set_meter_mode: opt_sym!(lib, "bc_set_meter_mode", unsafe extern "C" fn(P, c_int) -> c_int),
+                abort_open: opt_sym!(lib, "bc_abort_open", unsafe extern "C" fn(P)),
                 bg_start: opt_sym!(lib, "bc_bg_start", unsafe extern "C" fn(P, *const c_char) -> c_int),
                 bg_status: opt_sym!(lib, "bc_bg_status", unsafe extern "C" fn(P, *const c_char, *mut c_float, *mut c_char, c_int) -> c_int),
                 stems_available: opt_sym!(lib, "bc_stems_available", unsafe extern "C" fn(P) -> c_int),
@@ -367,6 +369,10 @@ impl Core {
     pub fn set_meter_mode(&self, mode: i32) -> bool { self.set_meter_mode.map_or(false, |f| unsafe { f(self.p, mode) } != 0) }
 
     // ---- analysis of another song in the background ------------------------------------------------
+    /// Leaves the song that is being decoded / analysed, so that another one can be opened at once (newer cores only).
+    pub fn abort_open(&self) {
+        if let Some(f) = self.abort_open { unsafe { f(self.p) } }
+    }
     /// 1 nothing to do (already analysed), 0 queued / running, -1 not supported (old core, or no analysis in this core)
     pub fn bg_start(&self, path: &str) -> i32 {
         match (self.bg_start, CString::new(path)) {
