@@ -66,6 +66,11 @@ public:
     // 16-bit variant of setStems(): every track planar (left, then right), moved in without a copy
     void setStemsPcm16(std::vector<std::vector<int16_t>> planarTracks);
     void setStemsEnabled(bool on);
+    // "The song minus the parts that are turned down" instead of "the parts added up": with this on (and the song itself in the engine),
+    // the output is  song + sum((gain - 1) * part).  Every part at 100% is exactly the song, and a part that is switched off is taken out of
+    // the original, so whatever the separation did not assign to any part stays in. The result is stretched as ONE signal. With fewer
+    // than two audible parts (listening to a part alone) the parts are added up as before.
+    void setStemsSubtractive(bool on);
     // Waveform overview of every separated part (same resolution as peaks()); filled by setStemsPcm16(). Empty when there are no parts.
     std::vector<std::vector<float>> stemPeaks() const;
     bool stemsEnabled() const;

@@ -127,6 +127,11 @@ target_link_libraries(subdivision_test beatcore)
 set_target_properties(subdivision_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
 add_test(NAME subdivision_test COMMAND subdivision_test)
 
+add_executable(stems_subtract_test tests/stems_subtract_test.cpp)
+target_link_libraries(stems_subtract_test beatcore)
+set_target_properties(stems_subtract_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
+add_test(NAME stems_subtract_test COMMAND stems_subtract_test)
+
 add_executable(stem_cache_test tests/stem_cache_test.cpp)
 target_link_libraries(stem_cache_test beatcore)
 set_target_properties(stem_cache_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
