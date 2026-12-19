@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { canRevealSaved, canShareSaved, pickSavePath, revealSaved, shareSaved } from "../platform";
+import { canRevealSaved, canShareSaved, isDesktop, pickSavePath, revealSaved, shareSaved } from "../platform";
+import { ExportFormatPicker } from "./ExportFormatPicker";
+import { formatByCode, loadExportFormat, loadOggQuality, saveExportFormat, saveOggQuality, stripAudioExt } from "../utils/exportFormat";
 import { ChevronDown, ChevronRight, Download, FileAudio, Folder, FolderOpen, RotateCcw } from "lucide-react";
 import { ExportSuccessMark } from "./ExportSuccessMark";
 import { core, type ExportStatus } from "../core";
@@ -42,7 +44,7 @@ function Section(props: { title: string; summary: string; open: boolean; disable
   );
 }
 
-/** Exports the track as it is set up now (tempo, metronome, parts, loop); each of them can be changed here (WAV, 16-bit). */
+/** Exports the track as it is set up now (tempo, metronome, parts, loop); each of them can be changed here (WAV or FLAC or Ogg Vorbis, 16-bit). */
 export function ExportDialog(props: {
   lang: Lang;
   displayName: string;
@@ -72,6 +74,9 @@ export function ExportDialog(props: {
   const [ciBars, setCiBars] = useState(Math.min(2, countInBars));   // the count-in: 0 = off, 1 or 2 bars
   const withCountIn = ciBars > 0;
   const [separate, setSeparate] = useState(false);
+  const [fmt, setFmt] = useState(() => (isDesktop ? loadExportFormat() : 0));     // 0 WAV, 1 FLAC, 2 Ogg Vorbis
+  const [oggQ, setOggQ] = useState(loadOggQuality);
+  const fmtInfo = formatByCode(fmt);
   const [clickTarget, setClickTarget] = useState(-1);               // separate files: -1 = own file, else the part that gets the clicks
   const [picked, setPicked] = useState<boolean[]>(() => stemNames.map((_, i) => !stemMuted[i]));
   const [openSec, setOpenSec] = useState<string | null>(null);
@@ -162,7 +167,7 @@ export function ExportDialog(props: {
   const tags = [`${Math.round(bpm)} BPM`];
   if (loopSlot) tags.push(loopLabel(loopSlot, range, lang).replace(/[\\/:*?"<>|]+/g, " "));
   if (hasStems && !separate) { const off = stemNames.filter((_, i) => !picked[i]).map(nm); if (off.length) tags.push(L("без", "no") + " " + off.join(", ")); }
-  const suggested = `${cleanName} (${tags.join(", ")}).wav`;
+  const suggested = `${cleanName} (${tags.join(", ")}).${fmtInfo.ext}`;
 
   const begin = async () => {
     setErr("");
@@ -170,11 +175,11 @@ export function ExportDialog(props: {
       const path = await pickSavePath({
         title: separate && hasStems ? L("Назва файлів (до неї додасться назва партії)", "File name (the part name is added to it)") : L("Зберегти змінений трек", "Save the modified track"),
         defaultName: suggested,
-        extension: "wav",
-        filterName: "WAV",
+        extension: fmtInfo.ext,
+        filterName: fmtInfo.name,
       });
       if (!path) return;
-      const out = /\.wav$/i.test(path) ? path : path + ".wav";
+      const out = new RegExp(`\\.${fmtInfo.ext}$`, "i").test(path) ? path : stripAudioExt(path) + "." + fmtInfo.ext;
       setOutPath(out);
       setStarted(true);
       const ok = await core.exportStartEx({
@@ -190,6 +195,8 @@ export function ExportDialog(props: {
         accent: accent ? 1 : 0,
         quiet: quietOn ? 1 : 0,
         clickIntoStem: clickTargetValid ? clickTarget : -1,
+        format: fmt,
+        quality: oggQ,
       });
       setFileCount(hasStems && separate ? chosen.length + (withClick && !clickTargetValid ? 1 : 0) : 1);
       if (!ok) { setErr(L("Не вдалося почати експорт: триває інший експорт або трек ще не готовий.", "Could not start the export: another export is running or the track is not ready yet.")); return; }
@@ -215,7 +222,7 @@ export function ExportDialog(props: {
       <ExportShell id="export-dialog" title={L("Експорт треку", "Export track")} onClose={onClose} closeLabel={L("Закрити", "Close")}
         footer={<>
           {canRevealSaved && <button id="btn-export-reveal" className={btn.primary} onClick={() => void revealSaved(outPath, !many).catch(() => {})}><FolderOpen className="icon-sm" />{L("Відкрити папку", "Show in folder")}</button>}
-          {canShareSaved && <button id="btn-export-share" className={btn.success} onClick={() => void shareSaved(outPath.replace(/\.wav$/i, ""))}>{L("Зберегти або надіслати", "Save or send")}</button>}
+          {canShareSaved && <button id="btn-export-share" className={btn.success} onClick={() => void shareSaved(stripAudioExt(outPath))}>{L("Зберегти або надіслати", "Save or send")}</button>}
           <button id="btn-export-close" className={btn.neutral} onClick={onClose}>{L("Закрити", "Close")}</button>
         </>}>
         <div className="space-y-4 text-center" role="status" aria-live="polite">
@@ -228,7 +235,7 @@ export function ExportDialog(props: {
         <div className="rounded-xl border border-accent/40 bg-accent/10 p-4 text-left" id="export-saved-to">
           <p className="text-xs font-bold uppercase tracking-wide track-edit-label">{many ? L(`Збережено файлів: ${fileCount}`, `Files saved: ${fileCount}`) : L("Збережено в", "Saved to")}</p>
           {folder && <p className="mt-1.5 flex items-start gap-2 break-all text-base font-semibold"><Folder aria-hidden className="mt-1 icon-sm shrink-0 text-accent-text" /><span className="select-text">{folder}</span></p>}
-          <p className="mt-1 flex items-start gap-2 break-all text-sm track-edit-label"><FileAudio aria-hidden className="mt-0.5 icon-sm shrink-0" /><span className="select-text">{many ? L(`${fileName.replace(/\.wav$/i, "")} - … .wav (назви партій дописано в кінці)`, `${fileName.replace(/\.wav$/i, "")} - … .wav (part names are added at the end)`) : fileName}</span></p>
+          <p className="mt-1 flex items-start gap-2 break-all text-sm track-edit-label"><FileAudio aria-hidden className="mt-0.5 icon-sm shrink-0" /><span className="select-text">{many ? L(`${stripAudioExt(fileName)} - … .wav (назви партій дописано в кінці)`, `${stripAudioExt(fileName)} - … .wav (part names are added at the end)`) : fileName}</span></p>
         </div>
       </ExportShell>
     );
@@ -241,7 +248,7 @@ export function ExportDialog(props: {
         <button className={btn.neutral} onClick={cancel}>{L("Скасувати експорт", "Cancel export")}</button>
       ) : (
         <button id="btn-export-start" disabled={noParts || running} className={btn.primary} onClick={begin}>
-          <Download className="icon-sm" />{separate && hasStems ? L("Зберегти файли WAV…", "Save WAV files…") : L("Зберегти як WAV…", "Save as WAV…")}
+          <Download className="icon-sm" />{separate && hasStems ? L(`Зберегти файли ${fmtInfo.name}…`, `Save ${fmtInfo.name} files…`) : L(`Зберегти як ${fmtInfo.name}…`, `Save as ${fmtInfo.name}…`)}
         </button>
       )}>
         <p className="track-edit-label text-sm truncate" title={displayName}>{displayName}</p>
@@ -261,6 +268,11 @@ export function ExportDialog(props: {
             </button>
           )}
         </div>
+
+        {isDesktop && (
+          <ExportFormatPicker lang={lang} format={fmt} quality={oggQ} disabled={running}
+            onFormat={(c) => { setFmt(c); saveExportFormat(c); }} onQuality={(q) => { setOggQ(q); saveOggQuality(q); }} />
+        )}
 
         <Section id="export-sec-tempo" lang={lang} disabled={running} open={openSec === "tempo"} onToggle={() => toggle("tempo")} changed={tempoChanged}
           hint={L("Файл буде швидшим або повільнішим за оригінал. Для вправи зручно зменшити темп.", "The file will be faster or slower than the original. Lowering the tempo is handy for practice.")}

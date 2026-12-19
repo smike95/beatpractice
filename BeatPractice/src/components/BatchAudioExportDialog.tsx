@@ -7,13 +7,15 @@ import type { PlaylistItem, PlaylistTag } from "../types";
 import { ExportShell } from "./ui/ExportShell";
 import { btn } from "./ui/styles";
 import { Segmented } from "./ui/Segmented";
+import { ExportFormatPicker } from "./ExportFormatPicker";
+import { formatByCode, loadExportFormat, loadOggQuality, saveExportFormat, saveOggQuality } from "../utils/exportFormat";
 
 type Lang = "uk" | "en";
 type Phase = "idle" | "running" | "done" | "error";
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 /**
- * Saves every song of the playlist (or of one tag) as its own WAV file in a folder. The songs are opened in the core one by one
+ * Saves every song of the playlist (or of one tag) as its own audio file (WAV, FLAC or Ogg Vorbis) in a folder. The songs are opened in the core one by one
  * (a song that was not analysed yet is analysed now), so the player is busy meanwhile; the open track comes back at the end.
  */
 export function BatchAudioExportDialog(props: {
@@ -33,6 +35,8 @@ export function BatchAudioExportDialog(props: {
   const [tempo, setTempo] = useState<"track" | "original">("track");   // each song at the tempo set for it in the playlist, or as recorded
   const [withClick, setWithClick] = useState(false);                   // the metronome in the files, sounding as set in the player (volume, sound, accent, quiet bars)
   const [countIn, setCountIn] = useState<0 | 1 | 2>(0);                 // bars of count-in before each song (only with the metronome)
+  const [fmt, setFmt] = useState(loadExportFormat);                   // 0 WAV, 1 FLAC, 2 Ogg Vorbis
+  const [oggQ, setOggQ] = useState(loadOggQuality);
   const [phase, setPhase] = useState<Phase>("idle");
   const [stage, setStage] = useState("");
   const [cur, setCur] = useState({ i: 0, name: "" });
@@ -96,7 +100,7 @@ export function BatchAudioExportDialog(props: {
         used.add(name.toLowerCase());
         setStage(L("запис файлу", "writing the file"));
         const ok = await core.exportStartEx({
-          path: `${dir}${sep}${name}.wav`,
+          path: `${dir}${sep}${name}.${formatByCode(fmt).ext}`,
           metronome: withClick,
           countInBars: withClick ? countIn : 0,
           rangeA: -1,
@@ -108,6 +112,8 @@ export function BatchAudioExportDialog(props: {
           accent: withClick ? -1 : 0,          // -1 = as in the player
           quiet: withClick ? -1 : 0,
           clickIntoStem: -1,
+          format: fmt,
+          quality: oggQ,
         }).catch(() => false);
         if (!ok || !(await waitExport())) { if (!cancelled.current) skipped.push(displayName(it)); continue; }
         count++;
@@ -150,7 +156,8 @@ export function BatchAudioExportDialog(props: {
       )}>
       {!running && (
         <>
-          <p className="text-sm text-ink-2">{L("Кожна пісня буде збережена окремим WAV-файлом у вибраній папці.", "Each song is saved as its own WAV file in the folder you choose.")}</p>
+          <p className="text-sm text-ink-2">{L(`Кожна пісня буде збережена окремим файлом ${formatByCode(fmt).name} у вибраній папці.`, `Each song is saved as its own ${formatByCode(fmt).name} file in the folder you choose.`)}</p>
+          <ExportFormatPicker lang={lang} format={fmt} quality={oggQ} onFormat={(c) => { setFmt(c); saveExportFormat(c); }} onQuality={(q) => { setOggQ(q); saveOggQuality(q); }} />
           <div role="radiogroup" aria-label={L("Що зберегти", "What to save")} className="space-y-0.5">
             <label className={radio}>
               <input type="radio" name="batch-scope" className="h-5 w-5" checked={scope === "all"} onChange={() => setScope("all")} />

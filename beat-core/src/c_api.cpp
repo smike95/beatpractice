@@ -54,6 +54,7 @@ int bc_export_start_ex(bc_player* h, const bc_export_opts* o) {
     r.rangeA = o->range_a; r.rangeB = o->range_b; r.separate = o->separate != 0;
     for (int i = 0; o->stems && i < o->n_stems; ++i) { r.stems.push_back(o->stems[i]); r.stemGains.push_back(o->gains ? o->gains[i] : 1.0f); }
     r.speedRatio = o->speed_ratio; r.accent = o->accent; r.quiet = o->quiet; r.clickIntoStem = o->click_into_stem;
+    r.format = o->format; r.quality = o->quality;
     return h->p.exportStart(r) ? 1 : 0;
 }
 void bc_click_set(bc_player* h, int on, double bpm, int beats, int accent, float volume, int sound) { if (h) h->p.setStandaloneClick(on != 0, bpm, beats, accent != 0, volume, sound); }

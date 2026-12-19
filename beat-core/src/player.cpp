@@ -1,6 +1,7 @@
 #include "portable_path.h"
 #include "player.h"
 #include "package.h"
+#include "audio_writer.h"
 #include "sysmem.h"
 #include "../third_party/json.hpp"
 #include "audio_file.h"
@@ -125,7 +126,9 @@ struct Player::Impl {
         std::shared_ptr<const BeatMap> map;
         double speed = 1.0; float vol = 1.0f; int click = 0; MetronomeSettings met;
         std::shared_ptr<StemSet> packSet; std::shared_ptr<std::vector<int16_t>> packMix;   // when the song is an opened pack
+        AudioFormat format = AudioFormat::Wav; int quality = 6;     // the file format of the export (quality: Ogg Vorbis only)
     };
+    AudioFormat curFmt = AudioFormat::Wav; int curQuality = 6;      // of the export that is running (set by runExport)
 
     // planar int16 (left then right) -> interleaved float
     static std::vector<float> planarToFloat(const std::vector<int16_t>& v, long frames) {
@@ -141,19 +144,13 @@ struct Player::Impl {
         return o;
     }
 
-    static void putU32(FILE* f, uint32_t v) { std::fwrite(&v, 4, 1, f); }
-    static void putU16(FILE* f, uint16_t v) { std::fwrite(&v, 2, 1, f); }
-
-    // Renders everything `e` plays into a 16-bit stereo WAV. Progress goes from p0 to p1. Returns false when cancelled or failed
-    // (cancel: expState is set to 0 and the file is removed; failure: expFail() was called).
-    bool renderToWav(PlaybackEngine& e, const std::string& path, double a, double b, bool hasRange, double speed, float p0, float p1) {
-        FILE* f = bcpath::open(path, "wb");
-        if (!f) { expFail("Cannot create the output file."); return false; }
+    // Renders everything `e` plays into a stereo file of the chosen format (WAV is 16-bit). Progress goes from p0 to p1. Returns false when cancelled or
+    // failed (cancel: expState is set to 0 and the file is removed; failure: expFail() was called).
+    bool renderToFile(PlaybackEngine& e, const std::string& path, double a, double b, bool hasRange, double speed, float p0, float p1) {
+        std::string err;
+        auto w = AudioWriter::create(curFmt, path, kEngineRate, curQuality, err);
+        if (!w) { expFail(err); return false; }
         auto removeFile = [&] { std::error_code ec; std::filesystem::remove(bcpath::make(path), ec); };
-        // 16-bit stereo WAV header (sizes are patched at the end)
-        std::fwrite("RIFF", 1, 4, f); putU32(f, 0); std::fwrite("WAVEfmt ", 1, 8, f);
-        putU32(f, 16); putU16(f, 1); putU16(f, 2); putU32(f, (uint32_t)kEngineRate); putU32(f, (uint32_t)kEngineRate * 4); putU16(f, 4); putU16(f, 16);
-        std::fwrite("data", 1, 4, f); putU32(f, 0);
         const double songDur = std::max(1.0, e.durationSeconds());
         const double from = hasRange ? a : 0.0, to = hasRange ? b : songDur;
         const double span = std::max(0.25, to - from);
@@ -162,24 +159,18 @@ struct Player::Impl {
         // upper bound: the part itself at this speed, plus room for a count-in of up to 4 bars of 16 beats at 30 BPM
         const long maxFrames = (long)((span / std::max(0.25, speed) + 130.0) * kEngineRate);
         const int B = 4410;
-        std::vector<float> blk(2 * B); std::vector<int16_t> pcm(2 * B);
+        std::vector<float> blk(2 * B);
         long total = 0;
         while (e.isPlaying() && total < maxFrames) {
-            if (expCancel.load()) { std::fclose(f); removeFile(); expState = 0; return false; }
+            if (expCancel.load()) { w->abort(); removeFile(); expState = 0; return false; }
             e.render(blk.data(), B);
             const int valid = std::max(0, std::min(B, e.lastRenderFrames()));   // the last block may be shorter: no trailing silence
-            for (int i = 0; i < 2 * valid; ++i) { float v = blk[i]; v = v > 1.f ? 1.f : (v < -1.f ? -1.f : v); pcm[i] = (int16_t)std::lrintf(v * 32767.f); }
-            if (valid > 0 && std::fwrite(pcm.data(), 2, (size_t)2 * valid, f) != (size_t)2 * valid) {
-                std::fclose(f); removeFile(); expFail("Cannot write the output file (disk full?)."); return false;
-            }
+            if (valid > 0 && !w->write(blk.data(), (size_t)valid)) { w->abort(); removeFile(); expFail("Cannot write the output file (disk full?)."); return false; }
             total += valid;
             const double frac = std::max(0.0, std::min(1.0, (e.positionSeconds() - from) / span));
             expProg = p0 + (p1 - p0) * (float)frac;
         }
-        const uint32_t dataBytes = (uint32_t)(total * 4);
-        std::fseek(f, 4, SEEK_SET); putU32(f, 36 + dataBytes);
-        std::fseek(f, 40, SEEK_SET); putU32(f, dataBytes);
-        std::fclose(f);
+        if (!w->finish()) { removeFile(); expFail("Cannot finish the output file (disk full?)."); return false; }
         expProg = p1;
         return true;
     }
@@ -208,12 +199,10 @@ struct Player::Impl {
         for (long i = 0; i < T; ++i) { v[2*i] = p[i] / 32768.f; v[2*i+1] = p[T + i] / 32768.f; }
         return v;
     }
-    static std::string stripWav(const std::string& p) {
-        if (p.size() > 4 && (p.compare(p.size() - 4, 4, ".wav") == 0 || p.compare(p.size() - 4, 4, ".WAV") == 0)) return p.substr(0, p.size() - 4);
-        return p;
-    }
+    static std::string stripWav(const std::string& p) { return stripAudioExt(p); }
 
     void runExport(const ExpJob& j) {
+        curFmt = j.format; curQuality = j.quality;
         try {
             expProg = 0.01f;
             // the song itself: the original mix of the file (or of the pack), rendered with the same engine
@@ -225,7 +214,7 @@ struct Player::Impl {
                 if (j.hasRange && j.rangeA >= (double)(stereo.size() / 2) / kEngineRate) return expFail("The selected part is outside the song.");
                 auto e = makeExportEngine(j, std::move(stereo), {}, {}, j.metronome, j.countInBars, false, j.vol);
                 if (expCancel.load()) { expState = 0; return; }
-                if (!renderToWav(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
+                if (!renderToFile(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
                 expProg = 1.f; expState = 2;
             };
             // ---- the song itself (no separated parts) ----
@@ -258,7 +247,7 @@ struct Player::Impl {
                 auto e = makeExportEngine(j, subtract ? std::move(original) : std::vector<float>(silentLen, 0.f), std::move(tracks), gains, j.metronome, j.countInBars, false, j.vol);
                 if (subtract) e->setStemsSubtractive(true);
                 if (expCancel.load()) { expState = 0; return; }
-                if (!renderToWav(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
+                if (!renderToFile(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
                 expProg = 1.f; expState = 2; return;
             }
             // one file per selected part (original level, no volume changes: ready to be mixed elsewhere), plus a click file when the
@@ -274,12 +263,12 @@ struct Player::Impl {
                 if (expCancel.load()) { expState = 0; return; }
                 const std::string nm = (size_t)j.stemIdx[n] < set.names.size() ? set.names[(size_t)j.stemIdx[n]] : ("part" + std::to_string(n + 1));
                 const float p0 = 0.02f + 0.97f * done / files, p1 = 0.02f + 0.97f * (done + 1) / files;
-                if (!renderToWav(*e, base + " - " + nm + ".wav", j.rangeA, j.rangeB, j.hasRange, j.speed, p0, p1)) return;
+                if (!renderToFile(*e, base + " - " + nm + audioFormatExt(curFmt), j.rangeA, j.rangeB, j.hasRange, j.speed, p0, p1)) return;
             }
             if (clickFile) {
                 auto e = makeExportEngine(j, std::vector<float>(silentLen, 0.f), {}, {}, true, j.countInBars, false, 0.f);
                 if (expCancel.load()) { expState = 0; return; }
-                if (!renderToWav(*e, base + " - click.wav", j.rangeA, j.rangeB, j.hasRange, j.speed, 0.02f + 0.97f * done / files, 0.99f)) return;
+                if (!renderToFile(*e, base + " - click" + audioFormatExt(curFmt), j.rangeA, j.rangeB, j.hasRange, j.speed, 0.02f + 0.97f * done / files, 0.99f)) return;
             }
             expProg = 1.f; expState = 2;
         } catch (const std::exception& ex) {
@@ -784,6 +773,7 @@ bool Player::exportStart(const ExportRequest& r) {
     Impl::ExpJob j;
     { std::lock_guard<std::mutex> l(m.mu); j.map = m.map; j.stemNames = m.stemNamesV; }
     if (!j.map) return false;
+    j.format = audioFormatFromInt(r.format); j.quality = std::max(0, std::min(10, r.quality));
     j.outPath = r.path; j.songPath = m.songPath; j.metronome = r.withMetronome; j.separate = r.separate;
     j.countInBars = r.withMetronome ? std::max(0, std::min(4, r.countInBars)) : 0;   // a count-in is made only with the metronome
     j.clickIntoStem = r.clickIntoStem;

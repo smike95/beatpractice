@@ -86,6 +86,8 @@ export interface ExportOptions {
   accent: number; // accent on the first beat: -1 as in the player, 0 off, 1 on
   quiet: number; // quiet bars: -1 as in the player, 0 off, 1 on
   clickIntoStem: number; // separate files: index of the part that also gets the clicks, -1 = own click file
+  format?: number;       // file format: 0 WAV, 1 FLAC, 2 Ogg Vorbis (default 0)
+  quality?: number;      // Ogg Vorbis only, 0..10 (default 6)
 }
 
 export interface PackInfo {

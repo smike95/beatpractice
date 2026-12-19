@@ -337,7 +337,12 @@ struct ExportOptionsIn {
     accent: i32,
     quiet: i32,
     click_into_stem: i32,
+    #[serde(default)]
+    format: i32,
+    #[serde(default = "default_quality")]
+    quality: i32,
 }
+fn default_quality() -> i32 { 6 }
 #[tauri::command]
 fn core_export_start_ex(state: State<AppState>, options: ExportOptionsIn) -> Result<bool, String> {
     let o = options;
@@ -345,6 +350,7 @@ fn core_export_start_ex(state: State<AppState>, options: ExportOptionsIn) -> Res
         c.export_start_ex(&core::ExportArgs {
             path: o.path, metronome: o.metronome, count_in_bars: o.count_in_bars, range: (o.range_a, o.range_b), separate: o.separate,
             stems: o.stems, gains: o.gains, speed_ratio: o.speed_ratio, accent: o.accent, quiet: o.quiet, click_into_stem: o.click_into_stem,
+            format: o.format, quality: o.quality,
         })
     })?
 }
