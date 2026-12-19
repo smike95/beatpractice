@@ -239,12 +239,24 @@ struct Player::Impl {
             if (!j.separate) {                                       // all selected parts mixed into ONE file, at their levels
                 // every part at its own level is the song: give the original, not a re-assembled copy of it (1.5.33)
                 if (!j.packSet && stemsAreWholeMix(j.stemIdx, j.stemGain, set.pcm.size())) { exportOriginal(); return; }
+                // The song minus the parts that are not selected (and the levels of the others): the original is the base, the parts are
+                // taken out of it, like in the player. A pack has no original file: its parts are added up.
+                std::vector<float> original;
+                if (!j.packSet) original = decodeAudioFile(j.songPath, 2, kEngineRate);
+                const bool subtract = !original.empty() && original.size() / 2 >= (size_t)set.frames / 2;
                 std::vector<std::vector<float>> tracks; std::vector<float> gains;
-                for (size_t n = 0; n < j.stemIdx.size(); ++n) {
-                    tracks.push_back(stemToFloat(set, (size_t)j.stemIdx[n]));
-                    gains.push_back(j.stemGain[n]);
+                if (subtract) {
+                    gains.assign(set.pcm.size(), 0.f);
+                    for (size_t n = 0; n < j.stemIdx.size(); ++n) gains[(size_t)j.stemIdx[n]] = j.stemGain[n];
+                    for (size_t k = 0; k < set.pcm.size(); ++k) tracks.push_back(stemToFloat(set, k));
+                } else {
+                    for (size_t n = 0; n < j.stemIdx.size(); ++n) {
+                        tracks.push_back(stemToFloat(set, (size_t)j.stemIdx[n]));
+                        gains.push_back(j.stemGain[n]);
+                    }
                 }
-                auto e = makeExportEngine(j, std::vector<float>(silentLen, 0.f), std::move(tracks), gains, j.metronome, j.countInBars, false, j.vol);
+                auto e = makeExportEngine(j, subtract ? std::move(original) : std::vector<float>(silentLen, 0.f), std::move(tracks), gains, j.metronome, j.countInBars, false, j.vol);
+                if (subtract) e->setStemsSubtractive(true);
                 if (expCancel.load()) { expState = 0; return; }
                 if (!renderToWav(*e, j.outPath, j.rangeA, j.rangeB, j.hasRange, j.speed, 0.05f, 0.99f)) return;
                 expProg = 1.f; expState = 2; return;
@@ -458,6 +470,7 @@ struct Player::Impl {
             std::vector<std::vector<int16_t>> tracks;
             for (size_t k = 0; k < set.pcm.size(); ++k) tracks.push_back(std::move(set.pcm[k]));
             e->setStemsPcm16(std::move(tracks));
+            e->setStemsSubtractive(true);      // the song minus the parts that are turned down (the song itself is in this engine)
             for (int k = 0; k < 8; ++k) e->setStemGain(k, stemGains[k].load());
             e->setStemsEnabled(stemsOn.load());
             { std::lock_guard<std::mutex> l(mu); stemNamesV = set.names; stemErr.clear(); }

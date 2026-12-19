@@ -103,6 +103,9 @@ struct PlaybackEngine::Impl {
     std::atomic<int> stemCountA{0};
     std::atomic<float> stemGainA[kMaxStems];
     bool stemsApplied = false;                    // audio-thread view of "stems are what is playing"
+    std::atomic<bool> subtractiveA{false};        // see setStemsSubtractive()
+    bool subActive = false;                       // audio-thread view: the song with the turned-down parts taken out is what is playing
+    std::vector<float> blendL, blendR;            // that signal for the chunk that is fed to the stretcher
     std::mutex swapMu;                            // held by the audio thread while rendering, and while stems are swapped
     long totalFrames = 0;
     std::vector<double> beatSample;       // source-sample position of each beat
@@ -172,9 +175,29 @@ struct PlaybackEngine::Impl {
     // (re)start the stretcher so that its next output sample is exactly the sound at srcPos
     // tracks that are heard right now: the stems (when enabled and present) or the whole song
     int activeTracks(Track** out) {
+        if (subActive) { out[0] = &main; return 1; }
         if (stemsApplied && !stems.empty()) { int n = 0; for (auto& s : stems) out[n++] = s.get(); return n; }
         out[0] = &main; return 1;
     }
+
+    // the song with the parts that are turned down taken out of it (sum of (gain - 1) * part added to the song), for `n` frames from `start`
+    void blendInput(long start, int n, const float* in[2]) {
+        if ((int)blendL.size() < n) { blendL.resize((size_t)n); blendR.resize((size_t)n); }
+        for (int i = 0; i < n; ++i) {
+            const long k = start + i; const bool ok = k >= 0 && k < totalFrames;
+            blendL[(size_t)i] = ok ? main.sampleL(k) : 0.f; blendR[(size_t)i] = ok ? main.sampleR(k) : 0.f;
+        }
+        for (size_t j = 0; j < stems.size() && j < (size_t)kMaxStems; ++j) {
+            const float d = stemGainA[j].load() - 1.f; if (std::fabs(d) < 1e-6f) continue;
+            const Track& t = *stems[j];
+            for (int i = 0; i < n; ++i) {
+                const long k = start + i; if (k < 0 || k >= totalFrames) continue;
+                blendL[(size_t)i] += d * t.sampleL(k); blendR[(size_t)i] += d * t.sampleR(k);
+            }
+        }
+        in[0] = blendL.data(); in[1] = blendR.data();
+    }
+    void trackInput(Track& t, long start, int n, const float* in[2]) { if (subActive && &t == &main) blendInput(start, n, in); else t.input(start, n, in); }
 
     void reseek(double rate) {
         Track* act[kMaxStems]; const int na = activeTracks(act);
@@ -185,7 +208,7 @@ struct PlaybackEngine::Impl {
             t.stretch.reset();
             t.stretch.setTransposeFactor(1.0f);
             len = t.stretch.outputSeekLength((float)rate);
-            const float* in[2]; t.input(start, len, in);
+            const float* in[2]; trackInput(t, start, len, in);
             t.stretch.outputSeek(in, len);
         }
         inCursor = start + len;
@@ -311,6 +334,9 @@ struct PlaybackEngine::Impl {
         {   // stems switched on/off from the UI: start the newly heard tracks exactly at srcPos
             const bool want = stemsOnA.load() && !stems.empty();
             if (want != stemsApplied) { stemsApplied = want; needReseek = true; }
+            bool sub = false;
+            if (want && subtractiveA.load()) { int audible = 0; for (size_t j = 0; j < stems.size() && j < (size_t)kMaxStems; ++j) if (stemGainA[j].load() > 0.001f) ++audible; sub = audible >= 2; }
+            if (sub != subActive) { subActive = sub; needReseek = true; }
         }
         const bool bypass = std::fabs(rate - 1.0) < 1e-9;
         if (!bypass && (needReseek || rate != appliedRate)) reseek(rate);
@@ -328,13 +354,20 @@ struct PlaybackEngine::Impl {
                     t.outR[i] = (k >= 0 && k < totalFrames) ? t.sampleR(k) : 0.f;
                 }
             }
+            if (subActive) {                                     // the song, minus the parts that are turned down (plus the ones turned up)
+                for (size_t j = 0; j < stems.size() && j < (size_t)kMaxStems; ++j) {
+                    const float d = stemGainA[j].load() - 1.f; if (std::fabs(d) < 1e-6f) continue;
+                    const Track& st = *stems[j];
+                    for (int i = 0; i < n; ++i) { const long k = base + i; if (k < 0 || k >= totalFrames) continue; main.outL[i] += d * st.sampleL(k); main.outR[i] += d * st.sampleR(k); }
+                }
+            }
             appliedRate = 1.0; needReseek = true;       // stretcher state is stale after bypass
         } else {
             long target = std::max(inCursor, (long)std::floor(srcEnd) + lead);   // keep the constant lead
             int inN = (int)(target - inCursor);
             for (int a = 0; a < na; ++a) {
                 Track& t = *act[a];
-                const float* in[2]; t.input(inCursor, inN, in);
+                const float* in[2]; trackInput(t, inCursor, inN, in);
                 float* o[2] = {t.outL.data(), t.outR.data()};
                 t.stretch.process(in, inN, o, n);
             }
@@ -342,7 +375,7 @@ struct PlaybackEngine::Impl {
         }
 
         const float sv = songVol.load();
-        if (!stemsApplied) {
+        if (!stemsApplied || subActive) {
             for (int i = 0; i < n; ++i) { out[2*i] = main.outL[i] * sv; out[2*i+1] = main.outR[i] * sv; }
         } else {                                        // stems: each part has its own level
             for (int i = 0; i < n; ++i) { out[2*i] = 0.f; out[2*i+1] = 0.f; }
@@ -522,6 +555,7 @@ void PlaybackEngine::setStemsPcm16(std::vector<std::vector<int16_t>> tracks) {
 }
 std::vector<std::vector<float>> PlaybackEngine::stemPeaks() const { std::lock_guard<std::mutex> g(impl_->stemPeaksMu); return impl_->stemPeaksV; }
 void PlaybackEngine::setStemsEnabled(bool on) { impl_->stemsOnA = on; }
+void PlaybackEngine::setStemsSubtractive(bool on) { impl_->subtractiveA = on; }
 bool PlaybackEngine::stemsEnabled() const { return impl_->stemsOnA && impl_->stemCountA > 0; }
 int PlaybackEngine::stemCount() const { return impl_->stemCountA; }
 void PlaybackEngine::setStemGain(int i, float g) {

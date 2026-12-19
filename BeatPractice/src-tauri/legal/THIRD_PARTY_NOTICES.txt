@@ -37,6 +37,12 @@ HT-Demucs (separation into drums, bass, vocals, other, and in the 6-part model g
   Papers: Defossez, "Hybrid Transformers for Music Source Separation" (2022); Rouard, Massa, Defossez (ICASSP 2023).
   The ONNX files used by BeatPractice are exports of the original weights by StemSplit
   (https://huggingface.co/StemSplitio/htdemucs-6s-onnx, https://huggingface.co/StemSplitio/htdemucs-onnx), MIT License.
+  NOTE (open licence question, to be settled before commercial sale or a paid online service): the MIT licence covers the Demucs
+  SOURCE CODE. The pretrained weights were trained in part on MUSDB18-HQ (educational / non-commercial licence), and the author wrote in
+  2022 that the weights are not covered by the MIT licence and are provided for scientific purposes
+  (https://github.com/facebookresearch/demucs/issues/327). A later MIT tag on a model card does not by itself settle this
+  (see the question at https://huggingface.co/adefossez/HTDemucs/discussions/1). Written permission from the rights holder, or a
+  model whose weights and training data are clearly licensed for commercial use, is needed.
 
 
 APPLICATION
