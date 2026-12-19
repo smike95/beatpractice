@@ -13,7 +13,7 @@
  */
 
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
-export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean }   // cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
+export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean }   // cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
 const KEY = "beatpractice_online_lookup";
 export const loadLookupEnabled = (): boolean => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
@@ -89,6 +89,15 @@ export function exactNameWords(fileName: string): string[] {
   let ws = plainWords(s).filter((w) => !(/^\d+$/.test(w) && w.length >= 6));   // ids and time stamps
   if (ws.length >= 3 && /^\d{1,3}$/.test(ws[0])) ws = ws.slice(1);              // a track number in front
   return ws;
+}
+
+/**
+ * May the answer be filled in at once, without asking? Word for word, or very close: the file name is explained (almost) fully, the answer
+ * adds only a little (a second credited artist, "remastered"), and no other answer is nearly as good. Anything less stays a suggestion.
+ */
+export function isSure(best: { exact: boolean; covered: number; extra: number; score: number }, second?: { score: number }): boolean {
+  if (best.exact) return true;
+  return best.covered >= 0.85 && best.extra <= 0.4 && (!second || best.score - second.score >= 0.3);
 }
 
 /** Is the name in the database (artist + title, in either order) the file name word for word, apart from numeric codes and web sites? */
@@ -201,7 +210,7 @@ const OTHER = /\b(karaoke|tribute|cover|instrumental|remix|acoustic|live|demo|me
 export interface LookupOptions {
   parse?: (name: string) => Candidate[];
   /** the artist and the title, as soon as they are known (the covers can take much longer) */
-  onText?: (t: { artist: string; title: string; exact: boolean }) => void;
+  onText?: (t: { artist: string; title: string; exact: boolean; sure: boolean }) => void;
   /** a new cover was found (all so far are in `all`) */
   onCover?: (cover: string, all: string[]) => void;
   /** how many covers to collect: 1 for the quiet background search, more when a person will choose */
@@ -250,7 +259,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     const queries = Array.from(new Set(guessed ? [freeQs[0], ...structured, ...freeQs.slice(1)] : [...structured, ...freeQs]));
 
     const inputS = sig(input);
-    const good = new Map<string, { rec: any; credit: string; score: number; exact: boolean }>();
+    const good = new Map<string, { rec: any; credit: string; score: number; exact: boolean; covered: number; extra: number }>();
     for (const query of queries) {
       let data: any;
       try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
@@ -275,7 +284,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         const score = covered * 2 - extra + Math.min(10, rec.releases?.length ?? 0) * 0.02 - (rec.disambiguation ? 0.15 : 0) + (exact ? 5 : 0);
         const key = norm(credit + " " + rec.title);
         const old = good.get(key);
-        if (!old || score > old.score) good.set(key, { rec, credit, score, exact });
+        if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra });
       }
       if (good.size >= 1) break;   // this question already answered
     }
@@ -283,13 +292,14 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     if (!ranked.length) return { result: null, completed, reason: completed ? "none" : "net", detail: netError };
     const best = ranked[0];
     const text = { artist: best.credit, title: String(best.rec.title) };
-    opts.onText?.({ ...text, exact: best.exact });   // the text is known now; the covers may still take a while
+    const sure = isSure(best, ranked[1]);
+    opts.onText?.({ ...text, exact: best.exact, sure });   // the text is known now; the covers may still take a while
     const covers: string[] = [];
     try {
       // the releases of the best answer first, then those of the others (the same song as a single, on an album, on a compilation...)
       for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover); }
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result
-    return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact }, completed };
+    return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure }, completed };
   } catch { completed = false; /* silent by design */ }
   return { result: null, completed, reason: "net", detail: netError };
 }

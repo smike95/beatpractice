@@ -104,8 +104,8 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
         const res = await lookupTrackEx(input, ac.signal, {
           maxCovers: 1,
           onText: (txt) => {
-            // only a name that is the file name word for word is filled in at once; anything else waits as a suggestion (below)
-            if (needText && txt.exact) patch(id, (x) => (x.artist || x.title || x.lookupDeclined ? x : { ...x, artist: txt.artist, title: txt.title, autoFilled: { ...x.autoFilled, text: true } }));
+            // a name that is the file name (word for word or very close, and clearly the best answer) is filled in at once; anything else waits as a suggestion (below)
+            if (needText && txt.sure) patch(id, (x) => (x.artist || x.title || x.lookupDeclined ? x : { ...x, artist: txt.artist, title: txt.title, autoFilled: { ...x.autoFilled, text: true } }));
           },
         });
         if (res.reason === "off") return "done";
@@ -115,7 +115,7 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
           const fillText = !(x.artist || x.title);
           const wantCover = !x.cover && !x.coverDeclined && !!r.cover;
           if (!fillText && !wantCover) return x;
-          if (r.exact) {
+          if (r.sure) {
             return {
               ...x,
               artist: fillText ? r.artist : x.artist,
@@ -125,7 +125,7 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
               autoFilled: { ...x.autoFilled, ...(fillText ? { text: true } : {}), ...(wantCover ? { cover: true } : {}) },
             };
           }
-          // not word for word: nothing is changed, the person decides (the "Auto" mark opens the dialog with this filled in)
+          // not sure enough: nothing is changed, the person decides (the "Auto" mark opens the dialog with this filled in)
           if (x.suggestion) return x;
           return { ...x, suggestion: { ...(fillText ? { artist: r.artist, title: r.title } : {}), ...(wantCover ? { cover: r.cover } : {}) } };
         });
