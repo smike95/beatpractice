@@ -245,7 +245,9 @@ button, [role="switch"], [role="button"], a, input[type="range"], summary { touc
    accent focus ring, translucent toolbar, thin overlay-style scrollbars.
    ========================================================================== */
 html { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-synthesis: none; }
-body { font-family: "Jura Tabular", "Jura", system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: -0.003em; }
+body { font-family: var(--app-font, "Jura Tabular", "Jura", system-ui, -apple-system, "Segoe UI", sans-serif); letter-spacing: -0.003em; }
+/* the other typefaces: figures of one width, so that times and tempos do not jump */
+html[data-font]:not([data-font="jura"]) body { font-variant-numeric: tabular-nums; }
 /* HIG: only links get the pointing hand; buttons keep the arrow */
 button, [role="button"], .cursor-pointer, select, label, summary { cursor: default !important; }
 button:disabled, .cursor-not-allowed { cursor: default !important; }
