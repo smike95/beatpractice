@@ -1266,9 +1266,15 @@ export function usePlayer() {
   const lastStemsState = useRef(0);
   useEffect(() => {
     if (lastStemsState.current === stemsState) return;
+    const was = lastStemsState.current;
     lastStemsState.current = stemsState;
     if (songReady) refreshStemsInfo();
-  }, [stemsState, songReady, refreshStemsInfo]);
+    // the separation has just finished (it was running): a green message, unless it was a quick load of parts that were already made
+    if (was === 1 && stemsState === 2 && Date.now() - stemsStartedAt >= 1500) {
+      const item = playlistRef.current.find((p) => p.id === activeId);
+      notify(`Розділення на партії завершено${item ? `: «${item.title || item.name}»` : ""}.`, "success");
+    }
+  }, [stemsState, songReady, refreshStemsInfo, stemsStartedAt, activeId, notify]);
 
   // parts are ready: send their levels and the on/off choice to the core
   const stemsReadyFor = useRef<string | null>(null);
