@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onFilesOpened, pickAudioFiles, pickFolder } from "../platform";
-import type { Notice } from "../components/Toast";
+import type { Notice, NoticeKind } from "../components/Toast";
 import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core";
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
@@ -9,7 +9,8 @@ import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates"
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
 import { bpmSpan } from "../utils/bpm";
 
-const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "beatpack", "beatlib"];
+// audio files, video files (only the sound of them is used) and BeatPack files
+const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "mkv", "webm", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
@@ -224,7 +225,6 @@ export function usePlayer() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [song, setSong] = useState<SongData | null>(null);
   const [songReady, setSongReady] = useState(false);
-  const [message, setMessage] = useState("");
   const stored = useMemo(loadStored, []);
   const [playlist, setPlaylist] = useState<PlaylistItem[]>(stored.items);
   const [activeId, setActiveId] = useState<string | null>(stored.activeId);
@@ -276,8 +276,18 @@ export function usePlayer() {
   // a short message in the corner (not an error line under the waveform)
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeSeq = useRef(0);
-  const notify = useCallback((text: string, kind: "info" | "error" = "info", trackId?: string) => setNotice({ id: ++noticeSeq.current, text, kind, trackId }), []);
+  const openStartedAt = useRef(0);   // when the last track was asked to open (a green message appears only after a wait that was noticeable)
+  const noticeRef = useRef<Notice | null>(null);
+  noticeRef.current = notice;
+  // kinds: "error" = critical (red frame), "info" = informational (yellow frame), "success" = finished well (green frame).
+  // The same text that is already on the screen is not shown again (the poll of the core could repeat one error every tick).
+  const notify = useCallback((text: string, kind: NoticeKind = "info", trackId?: string) => {
+    const cur = noticeRef.current;
+    if (cur && cur.text === text && cur.kind === kind && cur.trackId === trackId) return;
+    setNotice({ id: ++noticeSeq.current, text, kind, trackId });
+  }, []);
   const dismissNotice = useCallback(() => setNotice(null), []);
+  const dismissNoticeIfStarts = useCallback((prefix: string) => setNotice((n) => (n && n.text.startsWith(prefix) ? null : n)), []);
   const snapRef = useRef<Snapshot | null>(null);
   snapRef.current = snap;
   // Tracks whose rhythm is being analysed in the background while the current track keeps playing: id -> file path
@@ -286,8 +296,8 @@ export function usePlayer() {
 
   // ---- start-up: find the core --------------------------------------------------------------
   useEffect(() => {
-    core.init().then(setInit).catch((e) => setMessage(String(e)));
-  }, []);
+    core.init().then(setInit).catch((e) => notify(String(e), "error"));
+  }, [notify]);
 
   const chooseCoreDir = useCallback(async () => {
     const dir = await pickFolder("Оберіть теку beat-core");
@@ -295,7 +305,6 @@ export function usePlayer() {
     try {
       await core.load(dir);
       setInit({ loaded: true, dir, error: null });
-      setMessage("");
     } catch (e) {
       setInit({ loaded: false, dir, error: String(e) });
     }
@@ -314,7 +323,7 @@ export function usePlayer() {
         const s = await core.snapshot();
         if (!stop) { snapSeq.current = my; setSnap(s); }
       } catch (e) {
-        if (!stop) setMessage(String(e));
+        if (!stop) notify(String(e), "error");
       } finally {
         busy = false;
       }
@@ -492,7 +501,7 @@ export function usePlayer() {
     setLoops([]);
     setActiveLoop(null);
     setLoopChoice(null);
-    setMessage("");
+    openStartedAt.current = Date.now();
     const gen = openGen.current;
     let opened = false;
     try {
@@ -507,9 +516,9 @@ export function usePlayer() {
         if (!(s && (s.state === BC.DECODING || s.state === BC.ANALYZING))) attempt++;
         await sleep(300);
       }
-      if (!opened && openGen.current === gen) setMessage("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.");
+      if (!opened && openGen.current === gen) notify("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.", "error");
     } catch (e) {
-      if (openGen.current === gen) setMessage(String(e));
+      if (openGen.current === gen) notify(String(e), "error");
     } finally {
       if (openGen.current === gen) {
         // Snapshots become trustworthy only once the core has really accepted THIS file. If it did not, whatever the core
@@ -563,7 +572,7 @@ export function usePlayer() {
         if (st.state === 3) {
           finish();
           // never switch tracks by itself: the person may be listening to (or about to play) another one
-          notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "info", id);
+          notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "success", id);
           continue;
         }
         setBgProgress((m) => (m[id] === st.progress ? m : { ...m, [id]: st.progress }));
@@ -594,7 +603,7 @@ export function usePlayer() {
     (async () => {
       try {
         const item = playlistRef.current.find((p) => p.id === id);
-        setMessage((m) => (m.startsWith("Не вдалося відкрити файл") ? "" : m));   // it opened after all
+        dismissNoticeIfStarts("Не вдалося відкрити файл");   // it opened after all
         await core.setMeterMode(item?.meterMode ?? 0).catch(() => false);   // re-reads the saved analysis: fast
         if (stale()) return;
         // the core keeps the meter mode of the previous track until now: the tempo has to be read after the mode of THIS track is applied
@@ -656,6 +665,7 @@ export function usePlayer() {
           }));
         }
         setSongReady(true);
+        if (item && Date.now() - openStartedAt.current >= 1500) notify(`«${item.title || item.name}» розкодовано і готовий до відтворення.`, "success");
         // the first time a track is opened (the tempo is known now): look up artist, title and cover once; if it fails (no internet...), the pencil tries again
         const first = playlistRef.current.find((p) => p.id === id);
         // (also when the text is there but the cover is not; an attempt that failed on the network is repeated the next time the track is opened)
@@ -665,7 +675,7 @@ export function usePlayer() {
           await core.play();
         }
       } catch (e) {
-        setMessage(String(e));
+        notify(String(e), "error");
       }
     })();
   }, [snap, patchItem]);
@@ -833,7 +843,7 @@ export function usePlayer() {
       if (!slot) return;
       const ok = await core.setLoop(slot.start, slot.end);
       if (!ok) {
-        setMessage("Цикл завеликий або замалий.");
+        notify("Цикл завеликий або замалий.", "info");
         return;
       }
       setActiveLoop(idx);
@@ -851,7 +861,7 @@ export function usePlayer() {
       setLoops(next);
       if (activeLoop === idx) {
         const ok = await core.setLoop(slot.start, slot.end);
-        if (!ok) setMessage("Цикл завеликий або замалий.");
+        if (!ok) notify("Цикл завеликий або замалий.", "info");
       }
       persistLoops(next, activeLoop);
     },
@@ -871,7 +881,7 @@ export function usePlayer() {
       setSelectedLoop(idx);
       if (activeLoop === idx) {
         const ok = await core.setLoop(put.start, put.end);
-        if (!ok) setMessage("Цикл завеликий або замалий.");
+        if (!ok) notify("Цикл завеликий або замалий.", "info");
       }
       persistLoops(next, activeLoop);
     },
@@ -918,7 +928,7 @@ export function usePlayer() {
       const slot: LoopSlot = makeNew ? { start, end } : { start, end, ...(loops[idx]?.name ? { name: loops[idx].name } : {}) };   // a replaced loop keeps its name
       const ok = await core.setLoop(start, end);
       if (!ok) {
-        setMessage("Цикл завеликий або замалий.");
+        notify("Цикл завеликий або замалий.", "info");
         return;
       }
       const next = makeNew ? [...loops, slot] : loops.map((l, i) => (i === idx ? slot : l));
@@ -969,7 +979,7 @@ export function usePlayer() {
         next = [...base, { start: nl.start, end: nl.end }];
       }
       const ok = await core.setLoop(nl.start, nl.end);
-      if (!ok) { setMessage("Цикл завеликий або замалий."); return; }
+      if (!ok) { notify("Цикл завеликий або замалий.", "info"); return; }
       setLoops(next);
       setSelectedLoop(idx);
       setActiveLoop(idx);
@@ -1152,13 +1162,13 @@ export function usePlayer() {
           }
           return next;
         });
-        setMessage(`Зі збірки: додано ${added.length}, уже були в плейлісті ${items.length - added.length}.`);
+        notify(`Зі збірки: додано ${added.length}, уже були в плейлісті ${items.length - added.length}.`, "info");
         if (added.length > 0 && (!activeId || !playlistRef.current.some((p) => p.id === activeId))) {
           setActiveId(added[0].id);
           void openTrack(added[0]);
         }
       } catch (e) {
-        setMessage(`Не вдалося відкрити збірку: ${String(e)}`);
+        notify(`Не вдалося відкрити збірку: ${String(e)}`, "error");
       }
     },
     [activeId, openTrack, createTag, integrateItems],
@@ -1172,7 +1182,7 @@ export function usePlayer() {
       if (libs.length > 0 && paths.length === 0) return;
       const good = paths.filter(isAudio);
       if (good.length === 0) {
-        if (paths.length > 0) setMessage("Підтримуються файли mp3, wav, flac, ogg і пакети beatpack.");
+        if (paths.length > 0) notify("Підтримуються файли mp3, wav, flac, ogg, відео (mp4, mov, m4v, mkv, webm) і пакети beatpack.", "info");
         return;
       }
       const known = new Set(playlistRef.current.map((p) => p.path));
@@ -1293,10 +1303,9 @@ export function usePlayer() {
 
   const startStems = useCallback(() => {
     setStemsStartedAt(Date.now());
-    setMessage("");
     persistMix(stemMix, true);
-    core.stemsStart().then((ok) => { if (!ok) refreshStemsInfo(); }).catch((e) => setMessage(String(e)));
-  }, [refreshStemsInfo, persistMix, stemMix]);
+    core.stemsStart().then((ok) => { if (!ok) refreshStemsInfo(); }).catch((e) => notify(String(e), "error"));
+  }, [refreshStemsInfo, persistMix, stemMix, notify]);
   const cancelStems = useCallback(() => {
     core.stemsCancel().catch(() => {});
   }, []);
@@ -1351,7 +1360,7 @@ export function usePlayer() {
       setActiveLoop(null);
       await core.clearLoop().catch(() => {});
       const ok = await core.setMeterMode(mode).catch(() => false);
-      if (!ok) { setMessage("Не вдалося перерахувати розмір для цього треку."); return; }
+      if (!ok) { notify("Не вдалося перерахувати розмір для цього треку.", "error"); return; }
       const fresh = await readySnapshot(() => false);   // the tempo is halved / doubled together with the mode
       const data = await core.songData();
       setSong(data);
@@ -1473,8 +1482,6 @@ export function usePlayer() {
   return {
     init,
     chooseCoreDir,
-    message,
-    setMessage,
     packNotice,
     stemPeaks,
     stemEffectiveGains,

@@ -549,13 +549,14 @@ struct Player::Impl {
             stemState = (int)StemState::None; stemProg = 0.f; stemsOn = false;
             { std::lock_guard<std::mutex> l(mu); stemErr.clear(); stemNamesV.clear(); haveActs = false; }
             songPath = path; songGen++;
-            std::vector<float> stereo = decodeAudioFile(path, 2, kEngineRate);
-            if (stereo.size() < 2 * kEngineRate) return fail("Cannot decode this file (or it is shorter than 1 second).");
+            // stereo for playing and mono for the analysis are decoded at the same time (two threads): about half of the waiting
+            std::vector<float> stereo, mono;
+            decodeStereoAndMono(path, kEngineRate, kSampleRate, stereo, mono);
             if (abortOpen) throw OpenAborted();
-            prog = 0.04f;
-            std::vector<float> mono = decodeAudioFile(path, 1, kSampleRate);
-            if (mono.empty()) return fail("Cannot decode this file.");
-            if (abortOpen) throw OpenAborted();
+            if (stereo.size() < 2 * kEngineRate || mono.empty()) {
+                if (isVideoFilePath(path)) return fail("Cannot read the sound of this video file: it has no audio track, or this system has no codec for it (or it is shorter than 1 second).");
+                return fail("Cannot decode this file (or it is shorter than 1 second).");
+            }
             prog = 0.08f;
 
             // The original song can be played while the rhythm is still being analysed: the engine is published now

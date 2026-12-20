@@ -2,6 +2,28 @@ import { useEffect, useState } from "react";
 
 type Lang = "uk" | "en";
 
+type Phase = "reading" | "analysing";
+
+// while the file is being read and unpacked (decoding) the phrases are about the sound, not about the rhythm
+const READING_PHRASES: Record<Lang, string[]> = {
+  uk: [
+    "Відкриваю файл…",
+    "Розпаковую звук…",
+    "Читаю трек з диска…",
+    "Перетворюю файл на звук…",
+    "Збираю звук докупи…",
+    "Ще трохи, і трек буде готовий…",
+  ],
+  en: [
+    "Opening the file…",
+    "Unpacking the sound…",
+    "Reading the track from the disk…",
+    "Turning the file into sound…",
+    "Putting the sound together…",
+    "Almost there, the track is nearly ready…",
+  ],
+};
+
 const PHRASES: Record<Lang, string[]> = {
   uk: [
     "Спочатку я послухаю…",
@@ -33,16 +55,17 @@ const PHRASES: Record<Lang, string[]> = {
 
 /**
  * The waiting block of the analysis: a progress bar with the percentage and a funny phrase that changes every few seconds.
- * `progress` is 0..1, or null while the length of the wait is not known (decoding): then the bar just moves.
+ * `phase` chooses the phrases: "reading" (the file is decoded) or "analysing" (the rhythm). `progress` is 0..1, or null while the length of the wait is not known (decoding): then the bar just moves.
  */
-export function AnalysisProgress(props: { lang: Lang; progress: number | null; label: string }) {
-  const { lang, progress, label } = props;
-  const list = PHRASES[lang];
+export function AnalysisProgress(props: { lang: Lang; progress: number | null; label: string; phase?: Phase }) {
+  const { lang, progress, label, phase = "analysing" } = props;
+  const list = (phase === "reading" ? READING_PHRASES : PHRASES)[lang];
   const [i, setI] = useState(() => Math.floor(Math.random() * list.length));
   useEffect(() => {
+    setI(Math.floor(Math.random() * list.length));   // another set of phrases: start from a random one
     const t = window.setInterval(() => setI((k) => (k + 1) % list.length), 3500);
     return () => window.clearInterval(t);
-  }, [list.length]);
+  }, [list]);
   const pct = progress === null ? null : Math.max(0, Math.min(100, Math.round(progress * 100)));
   return (
     <div className="space-y-2" id="analysis-progress">

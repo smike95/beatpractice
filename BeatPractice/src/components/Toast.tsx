@@ -2,7 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { btn } from "./ui/styles";
 
-export interface Notice { id: number; text: string; kind: "info" | "error"; trackId?: string }
+/** error = critical (red frame), info = informational (yellow frame), success = finished well, e.g. decoding (green frame) */
+export type NoticeKind = "info" | "error" | "success";
+export interface Notice { id: number; text: string; kind: NoticeKind; trackId?: string }
+
+const FRAME: Record<NoticeKind, string> = {
+  error: "border-rose-500/70",
+  info: "border-amber-500/70",
+  success: "border-emerald-500/70",
+};
+const HIDE_MS: Record<NoticeKind, number> = { error: 12000, info: 8000, success: 6000 };
 
 /**
  * A short message in the bottom right corner: it does not move anything on the page and goes away by itself
@@ -15,7 +24,7 @@ export function Toast(props: { notice: Notice | null; lang: "uk" | "en"; actionL
   closeRef.current = onClose;
   useEffect(() => {
     if (!notice || hover) return;
-    const t = setTimeout(() => closeRef.current(), notice.kind === "error" ? 12000 : 8000);
+    const t = setTimeout(() => closeRef.current(), HIDE_MS[notice.kind]);
     return () => clearTimeout(t);
   }, [notice, hover]);
   if (!notice) return null;
@@ -24,7 +33,7 @@ export function Toast(props: { notice: Notice | null; lang: "uk" | "en"; actionL
     <div className="pointer-events-none fixed bottom-4 right-4 z-[90] flex max-w-[calc(100vw-2rem)] justify-end">
       <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"}
         onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        className={`pointer-events-auto flex w-80 max-w-full items-start gap-3 rounded-xl border bg-surface px-4 py-3 text-sm shadow-lg ${err ? "border-rose-500/60" : "border-line"}`}>
+        className={`pointer-events-auto flex w-80 max-w-full items-start gap-3 rounded-xl border-2 bg-surface px-4 py-3 text-sm shadow-lg ${FRAME[notice.kind]}`}>
         <div className="min-w-0 flex-1">
           <p className={`break-words ${err ? "text-rose-400" : "text-ink"}`}>{notice.text}</p>
           {actionLabel && onAction && notice.trackId && (

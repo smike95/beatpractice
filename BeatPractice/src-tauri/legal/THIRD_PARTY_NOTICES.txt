@@ -20,6 +20,10 @@ Signalsmith Linear (FFT, used by Signalsmith Stretch) — MIT License
 miniaudio (audio playback and decoding) — Public domain (Unlicense) or MIT No Attribution, at your choice
   Copyright 2026 David Reid. https://github.com/mackron/miniaudio
 
+Sound of video files (mp4, m4v, mov) — decoded by the operating system, nothing is bundled with the program:
+  Windows: Media Foundation; macOS: AudioToolbox. The codecs (for example AAC) are those of the operating system and are
+  licensed by its vendor. No audio or video codec library is added to this program for that.
+
 Microsoft Visual C++ Runtime (vcruntime140, msvcp140) — redistributed under the Microsoft Visual Studio
   redistributable terms. https://visualstudio.microsoft.com/license-terms/
 

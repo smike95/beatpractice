@@ -6,6 +6,7 @@ import { CoverPlaceholder } from './components/CoverPlaceholder';
 import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
 import { Toast } from './components/Toast';
+import { useKeepAwake } from './utils/keepAwake';
 import { LoopsPanel } from './components/LoopsPanel';
 import { StemsPanel } from './components/StemsPanel';
 import { ClickMetronomePanel } from './components/ClickMetronomePanel';
@@ -68,6 +69,7 @@ export default function App() {
   const speed = player.speed > 0 ? player.speed : 1;
   const countInRemaining: number | null = player.countingIn ? 1 : null;
   const isCountInOn = metronomeConfig.countInBars > 0;
+  useKeepAwake(isPlaying);   // the screen stays on while the music plays
   const isLoadingAudio = player.loading;
   const analysisStatus =
     snap?.state === BC.DECODING
@@ -420,7 +422,7 @@ export default function App() {
           {/* Loading Overlay */}
           {isLoadingAudio && (
             <div className="bg-surface/90 border border-outline rounded-xl p-3 text-ink-2 space-y-2">
-              <AnalysisProgress lang={lang} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
+              <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
               {snap?.state === BC.ANALYZING && snap.duration > 0 && (
                 <div className="flex items-center gap-3" id="analysis-preview">
                   <button
@@ -684,10 +686,9 @@ export default function App() {
                   <Upload className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-semibold text-ink-2">Додайте аудіотрек</p>
-                <p className="text-xs text-ink-3 mt-1">Натисніть тут або перетягніть файли у вікно (MP3, WAV, FLAC, OGG)</p>
+                <p className="text-xs text-ink-3 mt-1">Натисніть тут або перетягніть файли у вікно (MP3, WAV, FLAC, OGG, відео MP4/MOV/MKV/WEBM)</p>
               </button>
             )}
-            {player.message && <p className="mt-3 text-xs text-rose-400">{player.message}</p>}
           </section>
 
           {/* Under the waveform: before a track is open only the free metronome; with a track the training tools, and the free metronome stays as the lowest block. */}
