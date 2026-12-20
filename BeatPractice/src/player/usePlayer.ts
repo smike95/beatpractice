@@ -10,7 +10,7 @@ import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../ut
 import { bpmSpan } from "../utils/bpm";
 
 // audio files, video files (only the sound of them is used) and BeatPack files
-const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "mkv", "webm", "beatpack", "beatlib"];
+const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
