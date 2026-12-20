@@ -11,3 +11,4 @@ BeatPractice/src-tauri/legal/licenses-*.txt
 
 __pycache__/
 *.pyc
+BeatPractice/.tmp-smoother-test.js
