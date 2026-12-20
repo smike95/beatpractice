@@ -7,6 +7,7 @@ import { useAccentRgb } from "../utils/accent";
 import { TempoSection } from "../utils/sections";
 import { Switch } from "./Switch";
 import { FONT_EVENT, canvasFont } from "../utils/appFont";
+import { PositionSmoother } from "../utils/positionSmoother";
 
 type Lang = "uk" | "en";
 
@@ -292,15 +293,51 @@ export function Waveform(props: Props) {
   }, [stemPeaks, stemGains, song]);
 
 
+  // ---- the playhead between the reports of the core -------------------------------------------------
+  // While playing, the canvases are drawn from a frame loop (no React state per frame): the position is carried on between the ~30 reports a second.
+  const smoother = useRef(new PositionSmoother());
+  const smoothRef = useRef(position);
+  const drawMainFn = useRef<((p: number) => void) | null>(null);
+  const drawMiniFn = useRef<((p: number) => void) | null>(null);
+  useEffect(() => {
+    smoother.current.update(position, playing, sp, performance.now());
+    if (!playing) smoothRef.current = position;
+  }, [position, playing, sp]);
+  const loopEndForLimit = loop.active && loop.end > loop.start ? loop.end : null;
+  useEffect(() => {
+    if (!playing) return;
+    let id = 0;
+    const frame = () => {
+      const p = smoother.current.at(performance.now(), { loopEnd: loopEndForLimit, duration });
+      smoothRef.current = p;
+      drawMainFn.current?.(p);
+      drawMiniFn.current?.(p);
+      id = requestAnimationFrame(frame);
+    };
+    id = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(id);
+  }, [playing, loopEndForLimit, duration]);
+  // the start of the window for a given playhead position (follow mode keeps the playhead in the middle)
+  const startFor = (p: number): number => {
+    if (!followsPlayhead) return viewStart;
+    const raw = clampStart(p - viewDur / 2);
+    const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
+    const pxPerSec = (Math.max(1, mainW) * dpr) / viewDur;
+    return clampStart(Math.round(raw * pxPerSec) / pxPerSec);
+  };
+
   // ---- main waveform ------------------------------------------------------------------------
   useEffect(() => {
+    // read once per change of the look, not once per frame (it makes the browser work out the styles)
+    const rulerBase = getComputedStyle(document.documentElement).getPropertyValue("--c-canvas").trim() || "28 28 30";
+    const draw = (p: number) => {
     const cv = mainRef.current;
     if (!cv || mainW <= 0) return;
     const ctx = prepCanvas(cv, mainW, MAIN_H);
     if (!ctx || !song || duration <= 0) return;
     const w = mainW;
-    const t0 = viewStart;
-    const t1 = viewStart + viewDur;
+    const t0 = startFor(p);
+    const t1 = t0 + viewDur;
     const xOf = (t: number) => ((t - t0) / viewDur) * w;
 
     // loop region (and live selection while dragging)
@@ -385,7 +422,6 @@ export function Waveform(props: Props) {
     ctx.font = canvasFont(16, true);
     ctx.textBaseline = "middle";
     const PAD = 8, GAP = 4;
-    const rulerBase = getComputedStyle(document.documentElement).getPropertyValue("--c-canvas").trim() || "28 28 30";
     const order = loops.map((_, i) => i).filter((i) => i !== activeLoop);
     if (activeLoop !== null && loops[activeLoop]) order.push(activeLoop);   // the active loop is drawn last, on top
     for (const i of order) {
@@ -437,7 +473,7 @@ export function Waveform(props: Props) {
     }
 
     // playhead
-    const px = xOf(position);
+    const px = xOf(p);
     if (px >= -2 && px <= w + 2) {
       ctx.fillStyle = colors.play;
       ctx.fillRect(Math.round(px) - 1, 0, 2, MAIN_H);
@@ -462,10 +498,16 @@ export function Waveform(props: Props) {
       ctx.fillStyle = dc.text; ctx.textBaseline = "middle"; ctx.textAlign = "center";
       ctx.fillText(txt, cx, RULER_H + 20); ctx.textAlign = "start";
     }
-  }, [song, duration, position, viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick]);
+    };
+    drawMainFn.current = draw;
+    draw(playing ? smoothRef.current : position);
+    return () => { if (drawMainFn.current === draw) drawMainFn.current = null; };
+    // while playing the frame loop draws; the reports of the position do not redraw (only a change of anything else does)
+  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- minimap --------------------------------------------------------------------------------
   useEffect(() => {
+    const draw = (p: number) => {
     const cv = miniRef.current;
     if (!cv || miniW <= 0) return;
     const ctx = prepCanvas(cv, miniW, MINI_H);
@@ -486,11 +528,15 @@ export function Waveform(props: Props) {
     if (zoom > 1) {
       ctx.strokeStyle = colors.loopEdge;
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(xOf(viewStart) + 0.5, 0.5, Math.max(2, xOf(viewDur)) - 1, MINI_H - 1);
+      ctx.strokeRect(xOf(startFor(p)) + 0.5, 0.5, Math.max(2, xOf(viewDur)) - 1, MINI_H - 1);
     }
     ctx.fillStyle = colors.play;
-    ctx.fillRect(Math.round(xOf(position)) - 1, 0, 2, MINI_H);
-  }, [song, duration, position, viewStart, viewDur, zoom, miniW, loop, colors, livePeaks]);
+    ctx.fillRect(Math.round(xOf(p)) - 1, 0, 2, MINI_H);
+    };
+    drawMiniFn.current = draw;
+    draw(playing ? smoothRef.current : position);
+    return () => { if (drawMiniFn.current === draw) drawMiniFn.current = null; };
+  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, zoom, miniW, loop, colors, livePeaks, playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- mouse on the main waveform --------------------------------------------------------------
   const dragRef = useRef<{ x0: number; t0: number; moved: boolean } | null>(null);
