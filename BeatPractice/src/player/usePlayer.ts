@@ -1182,7 +1182,7 @@ export function usePlayer() {
       if (libs.length > 0 && paths.length === 0) return;
       const good = paths.filter(isAudio);
       if (good.length === 0) {
-        if (paths.length > 0) notify("Підтримуються файли mp3, wav, flac, ogg, відео (mp4, mov, m4v, mkv, webm) і пакети beatpack.", "info");
+        if (paths.length > 0) notify("Підтримуються файли mp3, wav, flac, ogg, відео (mp4, m4v, mov) і пакети beatpack.", "info");
         return;
       }
       const known = new Set(playlistRef.current.map((p) => p.path));

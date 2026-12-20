@@ -686,7 +686,7 @@ export default function App() {
                   <Upload className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-semibold text-ink-2">Додайте аудіотрек</p>
-                <p className="text-xs text-ink-3 mt-1">Натисніть тут або перетягніть файли у вікно (MP3, WAV, FLAC, OGG, відео MP4/MOV/MKV/WEBM)</p>
+                <p className="text-xs text-ink-3 mt-1">Натисніть тут або перетягніть файли у вікно (MP3, WAV, FLAC, OGG, відео MP4, M4V, MOV)</p>
               </button>
             )}
           </section>
