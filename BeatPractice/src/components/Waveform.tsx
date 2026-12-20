@@ -6,6 +6,7 @@ import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
 import { useAccentRgb } from "../utils/accent";
 import { TempoSection } from "../utils/sections";
 import { Switch } from "./Switch";
+import { FONT_EVENT, canvasFont } from "../utils/appFont";
 
 type Lang = "uk" | "en";
 
@@ -141,6 +142,8 @@ export function Waveform(props: Props) {
   const mainW = useWidth(mainBox);
   const miniW = useWidth(miniBox);
 
+  const [fontTick, setFontTick] = useState(0);
+  useEffect(() => { const h = () => setFontTick((t) => t + 1); window.addEventListener(FONT_EVENT, h); return () => window.removeEventListener(FONT_EVENT, h); }, []);
   const MAIN_H = 150;
   const MINI_H = 34;
   const RULER_H = 22;
@@ -324,7 +327,7 @@ export function Waveform(props: Props) {
       ctx.strokeRect(xOf(l.start) + 0.5, RULER_H + 1.5, Math.max(2, xOf(l.end) - xOf(l.start)) - 1, MAIN_H - RULER_H - 3);
       ctx.restore();
       ctx.fillStyle = lc.solid;
-      ctx.font = "bold 16px 'Jura Tabular', Jura, system-ui, sans-serif";
+      ctx.font = canvasFont(16, true);
       ctx.fillText(`${i + 1}`, xOf(l.start) + 6, MAIN_H - 9);
     });
     if (dragSel) {
@@ -362,7 +365,7 @@ export function Waveform(props: Props) {
     const pxPerBar = w / visBars;
     const steps = [1, 2, 4, 5, 8, 10, 16, 20, 25, 50, 100, 200];
     const step = steps.find((s) => pxPerBar * s >= 52) ?? 200;
-    ctx.font = "16px 'Jura Tabular', Jura, system-ui, sans-serif";
+    ctx.font = canvasFont(16);
     ctx.textBaseline = "middle";
     const b0 = Math.max(0, lastLE(barTimes, t0));
     for (let b = b0; b < barTimes.length && barTimes[b] <= t1; b++) {
@@ -379,7 +382,7 @@ export function Waveform(props: Props) {
     // the name of EVERY loop in the ruler (the active one in the solid colour, the others tinted). The name sits inside its loop when it fits;
     // otherwise the band continues past the loop's end, and when that would run into the next loop the whole label moves to the left,
     // so it never covers another loop. The active loop also gets thick edges and a bottom bar.
-    ctx.font = "bold 16px 'Jura Tabular', Jura, system-ui, sans-serif";
+    ctx.font = canvasFont(16, true);
     ctx.textBaseline = "middle";
     const PAD = 8, GAP = 4;
     const rulerBase = getComputedStyle(document.documentElement).getPropertyValue("--c-canvas").trim() || "28 28 30";
@@ -451,7 +454,7 @@ export function Waveform(props: Props) {
       // how many bars are selected now
       const nBars = Math.max(1, lastLE(barTimes, b - 0.001) - lastLE(barTimes, a + 0.001) + 1);
       const txt = barsText(nBars, lang);
-      ctx.font = "bold 16px 'Jura Tabular', Jura, system-ui, sans-serif";
+      ctx.font = canvasFont(16, true);
       const tw = ctx.measureText(txt).width + 16;
       const cx = Math.min(w - tw / 2 - 2, Math.max(tw / 2 + 2, (xOf(a) + xOf(b)) / 2));
       ctx.fillStyle = dc.solid;
@@ -459,7 +462,7 @@ export function Waveform(props: Props) {
       ctx.fillStyle = dc.text; ctx.textBaseline = "middle"; ctx.textAlign = "center";
       ctx.fillText(txt, cx, RULER_H + 20); ctx.textAlign = "start";
     }
-  }, [song, duration, position, viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop]);
+  }, [song, duration, position, viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick]);
 
   // ---- minimap --------------------------------------------------------------------------------
   useEffect(() => {

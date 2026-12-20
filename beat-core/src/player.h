@@ -30,6 +30,8 @@ struct ExportRequest {
     double speedRatio = 0;            // tempo of the export as target_bpm / song_bpm (0.25..2); <= 0 = the current tempo of the player
     int accent = -1;                  // accent on the first beat of the clicks: -1 as in the player, 0 off, 1 on
     int quiet = -1;                   // quiet bars (as set in the player): -1 as in the player, 0 off, 1 on
+    int format = 0;                   // file format: 0 WAV, 1 FLAC, 2 Ogg Vorbis
+    int quality = 6;                  // Ogg Vorbis only, 0..10 (6 is about 192 kbit/s)
     int clickIntoStem = -1;           // separate files: index of the part that also gets the clicks; -1 = the clicks go to their own file
 };
 

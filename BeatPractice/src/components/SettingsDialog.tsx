@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Settings } from "lucide-react";
 import { loadLookupEnabled, saveLookupEnabled } from "../utils/trackLookup";
 import type { Language } from "../i18n";
@@ -9,6 +9,7 @@ import { AccentPicker } from "./AccentPicker";
 import { btn } from "./ui/styles";
 import { Switch } from "./Switch";
 import type { AccentChoice } from "../utils/accent";
+import { FONTS, applyAppFont, loadFontId, preloadAllFonts, saveFontId } from "../utils/appFont";
 
 /** The languages of the interface. Up to three are shown as a switch; with more, the setting becomes a drop-down list. */
 export const LANGUAGES: { id: Language; label: string }[] = [
@@ -31,6 +32,24 @@ export function SettingsDialog(props: {
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const label = "text-sm font-semibold text-ink";
   const [lookup, setLookup] = useState(loadLookupEnabled);
+  const [fontId, setFontId] = useState(loadFontId);
+  useEffect(() => { preloadAllFonts(); }, []);                       // so that every name below can be shown in its own typeface
+  const chooseFont = (id: string) => { setFontId(id); saveFontId(id); void applyAppFont(id); };
+  const fontGroup = (title: string, group: "standard" | "styled") => (
+    <div className="space-y-1">
+      <div className="text-xs text-ink-3">{title}</div>
+      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" role="radiogroup" aria-label={title}>
+        {FONTS.filter((f) => f.group === group).map((f) => (
+          <button key={f.id} type="button" role="radio" aria-checked={fontId === f.id} id={`settings-font-${f.id}`} onClick={() => chooseFont(f.id)}
+            className={`rounded-lg border px-3 py-2 text-left text-sm cursor-pointer ${fontId === f.id ? "border-accent bg-accent/10 font-bold text-ink" : "border-outline text-ink-2 hover:bg-canvas"}`}
+            style={{ fontFamily: f.stack }}>
+            <span className="block truncate">{lang === "en" ? f.label.en : f.label.uk}</span>
+            <span className="block truncate text-xs text-ink-3">{L("Аа Бб Її Єє 0123 ♩", "Aa Bb Cc Gg 0123 ♩")}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <Modal id="settings-dialog" width="md" onClose={onClose}>
@@ -66,6 +85,12 @@ export function SettingsDialog(props: {
           <span>{L("Різні кольори для світлої і темної теми", "Different colours for the light and dark theme")}</span>
           <Switch checked={accent.separate} onChange={(v) => onAccent(v ? { ...accent, separate: true, light: accent.both, dark: accent.both } : { ...accent, separate: false })} />
         </label>
+      </div>
+
+      <div className="space-y-2">
+        <div className={label}>{L("Шрифт", "Font")}</div>
+        {fontGroup(L("Стандартні", "Standard"), "standard")}
+        {fontGroup(L("Стилізовані", "Stylised"), "styled")}
       </div>
 
       <div className="space-y-2">

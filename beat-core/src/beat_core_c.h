@@ -63,6 +63,8 @@ typedef struct {
     const int* stems; const float* gains; int n_stems;
     double speed_ratio;
     int accent, quiet, click_into_stem;
+    int format;    /* 0 WAV, 1 FLAC, 2 Ogg Vorbis */
+    int quality;   /* Ogg Vorbis only, 0..10 (6 is about 192 kbit/s) */
 } bc_export_opts;
 BC_API int         bc_export_start_ex(bc_player*, const bc_export_opts* opts);
 /* .beatpack (see PACK-FORMAT.md). bc_open_file() also opens a pack (no analysis, no models). bc_pack_info: JSON about the opened pack

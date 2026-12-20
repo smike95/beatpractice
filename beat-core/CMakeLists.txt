@@ -24,7 +24,7 @@ if(MSVC)
   add_compile_options(/utf-8 /EHsc)
 endif()
 add_library(beatcore STATIC src/beat_decode.cpp src/audio_file.cpp src/playback_engine.cpp
-            src/miniaudio_impl.cpp src/stem_set.cpp src/player.cpp src/package.cpp src/bridge.cpp src/c_api.cpp)
+            src/miniaudio_impl.cpp src/stem_set.cpp src/player.cpp src/package.cpp src/audio_writer.cpp src/bridge.cpp src/c_api.cpp)
 set_target_properties(beatcore PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
 target_include_directories(beatcore PUBLIC src third_party)
 target_link_libraries(beatcore PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
@@ -61,6 +61,32 @@ if(BEATCORE_PACK_WRITER)
   set_target_properties(FLAC PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_link_libraries(beatcore PUBLIC FLAC)
   target_compile_definitions(beatcore PUBLIC BEATCORE_PACK_WRITER=1)
+
+  # Ogg Vorbis for the export of audio (libogg and libvorbis, BSD licence): libogg with its own CMake, libvorbis compiled here from its sources
+  set(CMAKE_POLICY_VERSION_MINIMUM 3.5)   # libogg declares a very old minimum CMake version, which CMake 4 refuses
+  FetchContent_Declare(ogg URL https://github.com/xiph/ogg/archive/refs/tags/v1.3.5.tar.gz)
+  FetchContent_MakeAvailable(ogg)
+  set_target_properties(ogg PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  FetchContent_Declare(vorbis URL https://github.com/xiph/vorbis/archive/refs/tags/v1.3.7.tar.gz)
+  FetchContent_GetProperties(vorbis)
+  if(NOT vorbis_POPULATED)
+    FetchContent_Populate(vorbis)
+  endif()
+  enable_language(C)   # libvorbis is written in C
+  set(VORBIS_SRC ${vorbis_SOURCE_DIR}/lib)
+  add_library(beatcore_vorbis STATIC
+    ${VORBIS_SRC}/mdct.c ${VORBIS_SRC}/smallft.c ${VORBIS_SRC}/block.c ${VORBIS_SRC}/envelope.c ${VORBIS_SRC}/window.c
+    ${VORBIS_SRC}/lsp.c ${VORBIS_SRC}/lpc.c ${VORBIS_SRC}/analysis.c ${VORBIS_SRC}/synthesis.c ${VORBIS_SRC}/psy.c ${VORBIS_SRC}/info.c
+    ${VORBIS_SRC}/floor1.c ${VORBIS_SRC}/floor0.c ${VORBIS_SRC}/res0.c ${VORBIS_SRC}/mapping0.c ${VORBIS_SRC}/registry.c
+    ${VORBIS_SRC}/codebook.c ${VORBIS_SRC}/sharedbook.c ${VORBIS_SRC}/lookup.c ${VORBIS_SRC}/bitrate.c ${VORBIS_SRC}/vorbisenc.c)
+  target_include_directories(beatcore_vorbis PUBLIC ${vorbis_SOURCE_DIR}/include PRIVATE ${VORBIS_SRC})
+  target_link_libraries(beatcore_vorbis PUBLIC ogg)
+  set_target_properties(beatcore_vorbis PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  if(MSVC)
+    target_compile_definitions(beatcore_vorbis PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+  endif()
+  target_link_libraries(beatcore PUBLIC beatcore_vorbis)
+  target_compile_definitions(beatcore PUBLIC BEATCORE_VORBIS=1)
 endif()
 
 # shared library loaded by the BeatPractice application: libbeatcore_c.dylib / .so / beatcore_c.dll
@@ -131,6 +157,11 @@ add_executable(stems_subtract_test tests/stems_subtract_test.cpp)
 target_link_libraries(stems_subtract_test beatcore)
 set_target_properties(stems_subtract_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
 add_test(NAME stems_subtract_test COMMAND stems_subtract_test)
+
+add_executable(audio_writer_test tests/audio_writer_test.cpp)
+target_link_libraries(audio_writer_test beatcore)
+set_target_properties(audio_writer_test PROPERTIES BUILD_RPATH "${ORT_DIR}/lib" INSTALL_RPATH "${ORT_DIR}/lib")
+add_test(NAME audio_writer_test COMMAND audio_writer_test)
 
 add_executable(stem_cache_test tests/stem_cache_test.cpp)
 target_link_libraries(stem_cache_test beatcore)

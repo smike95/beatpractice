@@ -21,6 +21,8 @@ struct ExportOpts {
     accent: c_int,
     quiet: c_int,
     click_into_stem: c_int,
+    format: c_int,
+    quality: c_int,
 }
 
 /// Mirrors bc_pack_opts of the core library (fields in the same order).
@@ -65,6 +67,8 @@ pub struct ExportArgs {
     pub accent: i32,
     pub quiet: i32,
     pub click_into_stem: i32,
+    pub format: i32,   // 0 WAV, 1 FLAC, 2 Ogg Vorbis
+    pub quality: i32,  // Ogg Vorbis only, 0..10
 }
 
 type P = *mut c_void;
@@ -459,6 +463,7 @@ impl Core {
             range_a: a.range.0, range_b: a.range.1, separate: a.separate as c_int,
             stems: a.stems.as_ptr(), gains: a.gains.as_ptr(), n_stems: n as c_int,
             speed_ratio: a.speed_ratio, accent: a.accent, quiet: a.quiet, click_into_stem: a.click_into_stem,
+            format: a.format, quality: a.quality,
         };
         Ok(unsafe { f(self.p, &o) } != 0)
     }
