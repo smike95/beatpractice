@@ -434,7 +434,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
                       {bgProgress && item.id in bgProgress && (
                         <span className="font-semibold text-accent-text" title={lang === 'en' ? 'Being analysed in the background' : 'Аналізується у фоні'}>
-                          {lang === 'en' ? 'analysing' : 'аналіз'} {Math.round((bgProgress[item.id] ?? 0) * 100)}%
+                          {(bgProgress[item.id] ?? 0) < 0 ? (lang === 'en' ? 'queued' : 'у черзі') : `${lang === 'en' ? 'analysing' : 'аналіз'} ${Math.round((bgProgress[item.id] ?? 0) * 100)}%`}
                         </span>
                       )}
                       <span>{formatDuration(item.trackInfo.duration)}</span>

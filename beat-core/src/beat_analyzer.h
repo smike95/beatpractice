@@ -109,7 +109,11 @@ public:
     ~BeatAnalyzer();
     // mono audio at kSampleRate
     // progress: called with 0..1 while the network runs (may be empty)
-    Activations computeActivations(const float* mono, size_t numSamples, const std::function<void(float)>& progress = {}) const;
+    // `progress` is called after every chunk (and may throw to stop). `cancelled`, when given, is polled every 20 ms from a helper thread while the
+    // network runs: when it returns true the running network call is terminated at once (ONNX Runtime terminate flag), and `progress(0)` is
+    // called so that the caller's own stop exception is thrown from there. Without `cancelled` a stop waits for the end of the current chunk (seconds).
+    Activations computeActivations(const float* mono, size_t numSamples, const std::function<void(float)>& progress = {},
+                                   const std::function<bool()>& cancelled = {}) const;
     BeatMap analyze(const float* mono, size_t numSamples) const;
     const AnalyzerConfig& config() const;
 private:

@@ -9,7 +9,7 @@ type Lang = "uk" | "en";
 export type ExportChoice = { kind: "audio" | "pack"; scope: "song" | "tag" | "all" };
 
 /**
- * The first step of every export: one question, "what exactly?". Audio files are ordinary WAV files for any player;
+ * The first step of every export: one question, "what exactly?". Audio files are ordinary WAV, FLAC or Ogg files for any player;
  * a BeatPractice pack carries the recognised tempo (beat map) and the separated parts, so the other device does not analyse anything.
  * The dialogs behind the choices are the ones that already existed (track export, pack, library) plus the batch audio export.
  */
@@ -51,7 +51,7 @@ export function ExportChooserDialog(props: {
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="space-y-2.5" aria-labelledby="export-audio-title">
           <div className="min-h-[4.25rem]">
-            <h3 id="export-audio-title" className="flex items-center gap-2 text-sm font-bold text-ink">{L("Аудіофайл", "Audio file")}{tag(".wav")}</h3>
+            <h3 id="export-audio-title" className="flex items-center gap-2 text-sm font-bold text-ink">{L("Аудіофайл", "Audio file")}{tag(".wav .flac .ogg")}</h3>
             <p className="text-xs text-ink-3">{L("Щоб слухати пісню в будь-якому плеєрі.", "To listen to the song in any player.")}</p>
           </div>
           {row("export-audio-song", { kind: "audio", scope: "song" }, <Music className="h-6 w-6" />, L("Пісню", "A song"),

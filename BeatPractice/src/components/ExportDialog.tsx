@@ -153,7 +153,7 @@ export function ExportDialog(props: {
     setSeparate(false); setClickTarget(-1); setPicked(stemNames.map((_, i) => !stemMuted[i]));
   };
   // the result in one sentence, before the person saves anything
-  const fileWord = separate && hasStems ? L(`${fileCount_()} файлів WAV`, `${fileCount_()} WAV files`) : L("1 файл WAV", "1 WAV file");
+  const fileWord = separate && hasStems ? L(`${fileCount_()} файлів ${fmtInfo.name}`, `${fileCount_()} ${fmtInfo.name} files`) : L(`1 файл ${fmtInfo.name}`, `1 ${fmtInfo.name} file`);
   function fileCount_() { return chosen.length + (withClick && !clickTargetValid ? 1 : 0); }
   const resultLine = [
     fileWord,
@@ -235,7 +235,7 @@ export function ExportDialog(props: {
         <div className="rounded-xl border border-accent/40 bg-accent/10 p-4 text-left" id="export-saved-to">
           <p className="text-xs font-bold uppercase tracking-wide track-edit-label">{many ? L(`Збережено файлів: ${fileCount}`, `Files saved: ${fileCount}`) : L("Збережено в", "Saved to")}</p>
           {folder && <p className="mt-1.5 flex items-start gap-2 break-all text-base font-semibold"><Folder aria-hidden className="mt-1 icon-sm shrink-0 text-accent-text" /><span className="select-text">{folder}</span></p>}
-          <p className="mt-1 flex items-start gap-2 break-all text-sm track-edit-label"><FileAudio aria-hidden className="mt-0.5 icon-sm shrink-0" /><span className="select-text">{many ? L(`${stripAudioExt(fileName)} - … .wav (назви партій дописано в кінці)`, `${stripAudioExt(fileName)} - … .wav (part names are added at the end)`) : fileName}</span></p>
+          <p className="mt-1 flex items-start gap-2 break-all text-sm track-edit-label"><FileAudio aria-hidden className="mt-0.5 icon-sm shrink-0" /><span className="select-text">{many ? L(`${stripAudioExt(fileName)} - … .${fmtInfo.ext} (назви партій дописано в кінці)`, `${stripAudioExt(fileName)} - … .${fmtInfo.ext} (part names are added at the end)`) : fileName}</span></p>
         </div>
       </ExportShell>
     );
@@ -253,6 +253,13 @@ export function ExportDialog(props: {
       )}>
         <p className="track-edit-label text-sm truncate" title={displayName}>{displayName}</p>
         <p className="track-edit-label text-xs">{L("Трек збережеться таким, яким він звучить зараз. Щоб щось змінити, натисніть «Змінити» біля потрібного рядка.", "The track will be saved as it sounds now. To change something, press “Change” next to the line.")}</p>
+        {running && (
+          <div className="space-y-1.5" id="export-progress" role="status" aria-live="polite">
+            <div className="h-3 rounded-full overflow-hidden track-edit-cover"><div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
+            <div className="track-edit-label text-xs">{L("Зберігаємо", "Saving")}: {pct}%. {L("Не закривайте вікно, поки файл не буде готовий.", "Keep this window open until the file is ready.")}</div>
+          </div>
+        )}
+        {(err || st?.state === 3) && <p className="text-sm text-rose-500 break-words">{err || st?.error}</p>}
 
         <div className="flex items-start justify-between gap-3 rounded-xl border border-accent/40 bg-accent/10 p-3" id="export-result" role="status" aria-live="polite">
           <div className="flex min-w-0 items-start gap-2">
@@ -359,13 +366,6 @@ export function ExportDialog(props: {
           </div>
         </Section>
 
-        {running && (
-          <div className="space-y-1.5">
-            <div className="h-3 rounded-full overflow-hidden track-edit-cover"><div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} /></div>
-            <div className="track-edit-label text-xs">{L("Зберігаємо", "Saving")}: {pct}%. {L("Не закривайте вікно, поки файл не буде готовий.", "Keep this window open until the file is ready.")}</div>
-          </div>
-        )}
-        {(err || st?.state === 3) && <p className="text-sm text-rose-500 break-words">{err || st?.error}</p>}
     </ExportShell>
   );
 }

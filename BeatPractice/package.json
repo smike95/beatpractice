@@ -1,7 +1,7 @@
 {
   "name": "beatpractice",
   "private": true,
-  "version": "1.5.45",
+  "version": "1.5.46",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -14,7 +14,6 @@
     "@fontsource-variable/comfortaa": "^5.3.1",
     "@fontsource-variable/oswald": "^5.3.1",
     "@fontsource-variable/playfair-display": "^5.3.1",
-    "@fontsource/marck-script": "^5.3.1",
     "@fontsource/roboto": "^5.3.1",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",

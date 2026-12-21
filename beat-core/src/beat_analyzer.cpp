@@ -3,7 +3,10 @@
 #include "beat_analyzer.h"
 #include <onnxruntime_cxx_api.h>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <limits>
+#include <thread>
 #include <stdexcept>
 
 namespace beatcore {
@@ -29,14 +32,30 @@ BeatAnalyzer::BeatAnalyzer(const std::string& melPath, const std::string& netPat
 BeatAnalyzer::~BeatAnalyzer() = default;
 const AnalyzerConfig& BeatAnalyzer::config() const { return impl_->cfg; }
 
-Activations BeatAnalyzer::computeActivations(const float* mono, size_t numSamples, const std::function<void(float)>& progress) const {
+Activations BeatAnalyzer::computeActivations(const float* mono, size_t numSamples, const std::function<void(float)>& progress,
+                                             const std::function<bool()>& cancelled) const {
     Ort::MemoryInfo mi = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+
+    // a helper thread watches `cancelled` and terminates the running network call (instead of waiting for the end of a 30 s chunk)
+    Ort::RunOptions ro;
+    std::atomic<bool> watchDone{false};
+    std::thread watcher;
+    if (cancelled) watcher = std::thread([&] {
+        while (!watchDone.load()) {
+            if (cancelled()) { ro.SetTerminate(); return; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    });
+    struct WatchGuard { std::atomic<bool>& d; std::thread& t; ~WatchGuard() { d = true; if (t.joinable()) t.join(); } } guard{watchDone, watcher};
+    auto stopRequested = [&] { return cancelled && cancelled(); };
 
     // 1) audio -> mel spectrogram [1, T, 128]
     std::vector<int64_t> ashape{1, (int64_t)numSamples};
     Ort::Value ain = Ort::Value::CreateTensor<float>(mi, const_cast<float*>(mono), numSamples, ashape.data(), ashape.size());
     const char* mi_names[] = {"audio_pcm"}; const char* mo_names[] = {"mel_spectrogram"};
-    auto mout = impl_->mel->Run(Ort::RunOptions{nullptr}, mi_names, &ain, 1, mo_names, 1);
+    std::vector<Ort::Value> mout;
+    try { mout = impl_->mel->Run(ro, mi_names, &ain, 1, mo_names, 1); }
+    catch (const Ort::Exception&) { if (stopRequested() && progress) progress(0.f); throw; }   // terminated: the caller's stop exception comes from progress()
     auto mshape = mout[0].GetTensorTypeAndShapeInfo().GetShape();
     const int T = (int)mshape[1];
     const float* S = mout[0].GetTensorData<float>();
@@ -53,7 +72,9 @@ Activations BeatAnalyzer::computeActivations(const float* mono, size_t numSample
         std::vector<int64_t> shape{1, len, 128};
         Ort::Value in = Ort::Value::CreateTensor<float>(mi, const_cast<float*>(S + (size_t)s0 * 128),
                                                         (size_t)len * 128, shape.data(), shape.size());
-        auto out = impl_->net->Run(Ort::RunOptions{nullptr}, ni_names, &in, 1, no_names, 2);
+        std::vector<Ort::Value> out;
+        try { out = impl_->net->Run(ro, ni_names, &in, 1, no_names, 2); }
+        catch (const Ort::Exception&) { if (stopRequested() && progress) progress(0.f); throw; }
         const float* b = out[0].GetTensorData<float>(); const float* d = out[1].GetTensorData<float>();
         int lo = (s0 == 0) ? 0 : B, hi = (e == T) ? len : len - B;
         for (int i = lo; i < hi; ++i) { act.beat[s0 + i] = b[i]; act.downbeat[s0 + i] = d[i]; }

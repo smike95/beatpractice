@@ -292,7 +292,7 @@ export function usePlayer() {
   snapRef.current = snap;
   // Tracks whose rhythm is being analysed in the background while the current track keeps playing: id -> file path
   const bgJobs = useRef(new Map<string, string>());
-  const [bgProgress, setBgProgress] = useState<Record<string, number>>({});   // id -> 0..1, for the playlist
+  const [bgProgress, setBgProgress] = useState<Record<string, number>>({});   // id -> 0..1 for the playlist; -1 = queued
 
   // ---- start-up: find the core --------------------------------------------------------------
   useEffect(() => {
@@ -546,14 +546,14 @@ export function usePlayer() {
       await core.abortOpen().catch(() => {});
       if (left && (await core.bgStart(left.path).catch(() => -1)) === 0) {
         bgJobs.current.set(left.id, left.path);
-        setBgProgress((m) => ({ ...m, [left.id]: 0 }));
+        setBgProgress((m) => ({ ...m, [left.id]: -1 }));
       }
       return false;
     }
     if (r !== 0) return false;                                       // 1: already analysed (open it now), -1: not supported
     bgJobs.current.set(item.id, item.path);
     void startRecognitionRef.current(item.id);                       // artist, title and cover are looked up meanwhile
-    setBgProgress((m) => ({ ...m, [item.id]: 0 }));
+    setBgProgress((m) => ({ ...m, [item.id]: -1 }));
     return true;
   }, []);
 
@@ -575,7 +575,8 @@ export function usePlayer() {
           notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "success", id);
           continue;
         }
-        setBgProgress((m) => (m[id] === st.progress ? m : { ...m, [id]: st.progress }));
+        const shown = st.state === 1 ? -1 : st.progress;   // -1 = waits in the queue (not started yet, or stepped aside for the song that is being opened)
+        setBgProgress((m) => (m[id] === shown ? m : { ...m, [id]: shown }));
       }
     };
     const timer = setInterval(() => { void tick(); }, 500);

@@ -169,7 +169,7 @@ fn core_init(app: AppHandle, state: State<AppState>) -> InitInfo {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn core_load(app: AppHandle, state: State<AppState>, dir: String) -> Result<(), String> {
     load_into(&state, &dir, None)?;
     if let Some(f) = config_file(&app) {
@@ -178,18 +178,18 @@ fn core_load(app: AppHandle, state: State<AppState>, dir: String) -> Result<(), 
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn core_open_file(state: State<AppState>, path: String) -> Result<bool, String> {
     with_core(&state, |c| c.open_file(&path))
 }
 
 /// Starts the analysis of another song in the background. 1 = nothing to do, 0 = started / queued, -1 = not supported.
-#[tauri::command]
+#[tauri::command(async)]
 fn core_bg_start(state: State<AppState>, path: String) -> Result<i32, String> {
     with_core(&state, |c| c.bg_start(&path))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn core_abort_open(state: State<AppState>) -> Result<(), String> {
     with_core(&state, |c| c.abort_open())
 }
@@ -234,7 +234,7 @@ fn reveal_in_folder(path: String, select: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn core_unload(state: State<AppState>) -> Result<(), String> {
     with_core(&state, |c| c.unload())
 }
@@ -270,7 +270,7 @@ fn core_snapshot(state: State<AppState>) -> Result<Snapshot, String> {
 }
 
 /// Beat map and waveform peaks; call once after the song becomes READY.
-#[tauri::command]
+#[tauri::command(async)]
 fn core_song_data(state: State<AppState>) -> Result<SongData, String> {
     with_core(&state, |c| {
         let b = c.beats();
@@ -284,7 +284,7 @@ fn core_song_data(state: State<AppState>) -> Result<SongData, String> {
 }
 
 /// Waveform overview of every separated part (for drawing which parts are heard).
-#[tauri::command]
+#[tauri::command(async)]
 fn core_stem_peaks(state: State<AppState>) -> Result<Vec<Vec<f32>>, String> {
     with_core(&state, |c| c.stem_peaks())
 }
@@ -318,7 +318,7 @@ struct ExportStatus {
     error: String,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn core_export_start(state: State<AppState>, path: String, metronome: bool) -> Result<bool, String> {
     with_core(&state, |c| c.export_start(&path, metronome))?
 }
@@ -343,7 +343,7 @@ struct ExportOptionsIn {
     quality: i32,
 }
 fn default_quality() -> i32 { 6 }
-#[tauri::command]
+#[tauri::command(async)]
 fn core_export_start_ex(state: State<AppState>, options: ExportOptionsIn) -> Result<bool, String> {
     let o = options;
     with_core(&state, |c| {
@@ -372,7 +372,7 @@ struct PackOptionsIn {
 fn core_pack_info(state: State<AppState>) -> Result<String, String> {
     with_core(&state, |c| c.pack_info())
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn core_pack_save(state: State<AppState>, options: PackOptionsIn) -> Result<bool, String> {
     let o = options;
     with_core(&state, |c| {
@@ -399,12 +399,12 @@ fn core_export_status(state: State<AppState>) -> Result<ExportStatus, String> {
         error: if c.export_state() == 3 { c.export_error() } else { String::new() },
     })
 }
-#[tauri::command]
+#[tauri::command(async)]
 fn core_export_cancel(state: State<AppState>) -> Result<(), String> { with_core(&state, |c| c.export_cancel()) }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn core_stems_start(state: State<AppState>) -> Result<bool, String> { with_core(&state, |c| c.stems_start()) }
-#[tauri::command]
+#[tauri::command(async)]
 fn core_stems_cancel(state: State<AppState>) -> Result<(), String> { with_core(&state, |c| c.stems_cancel()) }
 #[tauri::command]
 fn core_stems_enable(state: State<AppState>, on: bool) -> Result<(), String> { with_core(&state, |c| c.stems_enable(on)) }
@@ -641,9 +641,23 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
-        .setup(|_app| {
+        .setup(|app| {
             #[cfg(target_os = "macos")]
             eject_install_disk();
+            // The window is created hidden (no white rectangle while the page loads) and the page shows it when it is drawn.
+            // If the page never does (a broken load), the window is shown after 6 seconds anyway.
+            #[cfg(desktop)]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(6));
+                    if let Some(w) = handle.get_webview_window("main") {
+                        let _ = w.show();
+                    }
+                });
+            }
+            #[cfg(not(desktop))]
+            let _ = app;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -27,8 +27,6 @@ export const FONTS: AppFont[] = [
   { id: "comfortaa", group: "styled", label: { uk: "Comfortaa (округлий)", en: "Comfortaa (rounded)" }, stack: `"Comfortaa Variable", ${SANS_FALLBACK}`, load: () => import("@fontsource-variable/comfortaa/wght.css") },
   { id: "oswald", group: "styled", label: { uk: "Oswald (вузький)", en: "Oswald (condensed)" }, stack: `"Oswald Variable", "Arial Narrow", ${SANS_FALLBACK}`, load: () => import("@fontsource-variable/oswald/wght.css") },
   { id: "playfair", group: "styled", label: { uk: "Playfair Display (елегантний)", en: "Playfair Display (elegant)" }, stack: '"Playfair Display Variable", Georgia, serif', load: () => import("@fontsource-variable/playfair-display/wght.css") },
-  { id: "marck", group: "styled", label: { uk: "Marck Script (рукописний)", en: "Marck Script (handwriting)" }, stack: '"Marck Script", "Segoe Script", cursive',
-    load: () => Promise.all([import("@fontsource/marck-script/latin-400.css"), import("@fontsource/marck-script/cyrillic-400.css")]) },
 ];
 
 const KEY = "beatpractice_font";

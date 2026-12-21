@@ -19,7 +19,6 @@ import { ModelsBanner } from './components/ModelsBanner';
 import { Slider } from './components/Slider';
 import { WindowControls } from './components/WindowControls';
 import { isDesktop } from './platform';
-import { startWindowState } from './platform/windowState';
 import { AboutDialog } from './components/AboutDialog';
 import { usePlayer } from './player/usePlayer';
 import { PlaylistItem, ThemeMode } from './types';
@@ -190,11 +189,10 @@ export default function App() {
     try { return localStorage.getItem('beatpractice_mixer_open') === '1'; } catch { return false; }
   });
   // desktop: opens maximized; the size and place of the last session come back if the person had set them
+  // the window is created hidden and always opens maximized; it is shown when the interface is ready
   useEffect(() => {
     if (!isDesktop) return;
-    let off: (() => void) | undefined; let dead = false;
-    startWindowState().then((f) => { if (dead) f(); else off = f; }).catch(() => {});
-    return () => { dead = true; off?.(); };
+    void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().show()).catch(() => {});
   }, []);
   const toggleMixer = () => setMixerOpen((v) => {
     try { localStorage.setItem('beatpractice_mixer_open', v ? '0' : '1'); } catch { /* ignore */ }

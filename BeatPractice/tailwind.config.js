@@ -18,8 +18,8 @@ export default {
     extend: {
       // Jura is bundled with the app (see index.css) and is the font of ALL text, the "monospace" one too (its figures are all of one width); the system fonts only fill missing signs
       fontFamily: {
-        sans: ['Jura Tabular', 'Jura', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
-        mono: ['Jura Tabular', 'Jura', 'system-ui', '-apple-system', '"Segoe UI"', 'sans-serif'],
+        sans: ['var(--app-font, "Jura Tabular", "Jura", system-ui, -apple-system, "Segoe UI", sans-serif)'],   // --app-font is the font chosen in Settings (appFont.ts)
+        mono: ['var(--app-font, "Jura Tabular", "Jura", system-ui, -apple-system, "Segoe UI", sans-serif)'],
       },
       // accent colour: purple by default in both themes (see :root and html.light in index.css)
       colors: {

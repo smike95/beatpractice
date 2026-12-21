@@ -72,6 +72,7 @@ void lowerThreadPriority() {
 #endif
 }
 struct BgStopped {};
+struct BgYield {};       // a background analysis gives the network to a song that the person is opening now (it is queued again)
 struct OpenAborted {};   // thrown while a song is being opened when abortOpen() asks to leave it   // thrown from the progress callback to end a background analysis early
 }
 
@@ -313,6 +314,27 @@ struct Player::Impl {
     std::atomic<bool> bgStop{false};
     std::atomic<bool> abortOpen{false};            // set by Player::abortOpen(): the song that is being opened is left
     std::mutex analysisMu;                         // only one network (about 1 GB) lives at a time: the foreground song or a background one
+    std::atomic<int> fgWaiting{0};                 // > 0 while the song that is being opened needs the network: the background analyses step aside
+    struct FgWait { std::atomic<int>& c; explicit FgWait(std::atomic<int>& x) : c(x) { ++c; } ~FgWait() { --c; } };
+    void bgWaitForForeground() { while (fgWaiting.load() > 0 && !bgStop.load()) std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+    // the old engine is stopped now and deleted a little later (the sound callback may still be inside it): the opening does not wait for that
+    static void retireEngine(PlaybackEngine* old) {
+        if (!old) return;
+        old->pause();
+        std::thread([old] { std::this_thread::sleep_for(std::chrono::milliseconds(250)); delete old; }).detach();
+    }
+    // timing of the opening: when the file <cache folder>/trace.on exists, one line per opened song is added to open_timing.log there
+    struct Trace {
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now(), last = t0; std::string text;
+        void mark(const char* what) { auto n = std::chrono::steady_clock::now(); char b[96]; std::snprintf(b, sizeof b, " %s %.0f ms,", what, std::chrono::duration<double, std::milli>(n - last).count()); text += b; last = n; }
+        double total() const { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+    };
+    void traceWrite(const Trace& t, const std::string& path, bool cachedAct) {
+        { FILE* g = bcpath::open(cacheDir + "/trace.on", "rb"); if (!g) return; std::fclose(g); }   // the switch: an (empty) file trace.on
+        FILE* f = bcpath::open(cacheDir + "/open_timing.log", "ab"); if (!f) return;
+        std::fprintf(f, "%s | cached=%d |%s total %.0f ms\n", path.c_str(), cachedAct ? 1 : 0, t.text.c_str(), t.total());
+        std::fclose(f);
+    }
 
     void bgSet(const std::string& path, int st, float p, const std::string& e = std::string()) {
         std::lock_guard<std::mutex> l(bgMu); BgEntry& b = bgMap[path]; b.state = st; b.prog = p; b.err = e;
@@ -328,6 +350,8 @@ struct Player::Impl {
             std::string p;
             { std::unique_lock<std::mutex> l(bgMu); bgCv.wait(l, [&] { return bgStop.load() || !bgQueue.empty(); });
               if (bgStop) return; p = bgQueue.front(); bgQueue.pop_front(); }
+            bgWaitForForeground();
+            if (bgStop) return;
             bgRun(p);
         }
     }
@@ -342,6 +366,7 @@ struct Player::Impl {
             if (fileSize(melP) == 0 || fileSize(netP) == 0) return bgSet(path, 4, 0.f, "Model files not found in " + modelDir);
             std::vector<float> mono = decodeAudioFile(path, 1, kSampleRate);
             if (mono.empty()) return bgSet(path, 4, 0.f, "Cannot decode this file.");
+            bgWaitForForeground();                                    // the song that the person is opening has the network first
             std::lock_guard<std::mutex> net(analysisMu);
             if (bgStop) return;
             if (act.load(n.act)) return bgSet(path, 3, 1.f);          // the foreground has made it meanwhile
@@ -349,13 +374,16 @@ struct Player::Impl {
             BeatAnalyzer analyzer(melP, netP);
             act = analyzer.computeActivations(mono.data(), mono.size(), [this, &path](float p) {
                 if (bgStop.load()) throw BgStopped();
+                if (fgWaiting.load() > 0) throw BgYield();
                 bgSet(path, 2, p);
-            });
+            }, [this] { return bgStop.load() || fgWaiting.load() > 0; });
             bcpath::makeDir(cacheDir);
             const std::string tmp = n.act + ".tmp";
             if (act.save(tmp) && StemSet::commit(tmp, n.act)) bgSet(path, 3, 1.f);
             else bgSet(path, 4, 0.f, "Cannot write the analysis to the cache folder.");
         } catch (const BgStopped&) {
+        } catch (const BgYield&) {                                    // put back at the front of the queue: it starts again when the foreground is done
+            { std::lock_guard<std::mutex> l(bgMu); BgEntry& b = bgMap[path]; b.state = 1; b.prog = 0.f; b.err.clear(); bgQueue.push_front(path); }
         } catch (const std::exception& ex) { bgSet(path, 4, 0.f, std::string("Analysis failed: ") + ex.what()); }
 #else
         bgSet(path, 4, 0.f, "This version of the program has no analysis.");
@@ -549,11 +577,21 @@ struct Player::Impl {
             stemState = (int)StemState::None; stemProg = 0.f; stemsOn = false;
             { std::lock_guard<std::mutex> l(mu); stemErr.clear(); stemNamesV.clear(); haveActs = false; }
             songPath = path; songGen++;
-            // stereo for playing and mono for the analysis are decoded at the same time (two threads): about half of the waiting
+            Trace trace;
+            const std::string melP = modelDir + "/mel_spectrogram.onnx", netP = modelDir + "/beat_this.onnx";
+            const CacheNames names = cacheNamesFor(path);
+            cacheBase = names.base;
+            const std::string cacheFile = names.act;
+            migrateLegacyCache(names);
+            Activations act;
+            const bool haveCache = act.load(cacheFile);          // known before decoding: a song that is already analysed needs no mono copy
+            trace.mark("cache check");
             std::vector<float> stereo, mono;
-            decodeStereoAndMono(path, kEngineRate, kSampleRate, stereo, mono);
+            if (haveCache) stereo = decodeAudioFile(path, 2, kEngineRate);
+            else decodeStereoAndMono(path, kEngineRate, kSampleRate, stereo, mono);   // stereo for playing and mono for the analysis at the same time (two threads)
+            trace.mark("decode");
             if (abortOpen) throw OpenAborted();
-            if (stereo.size() < 2 * kEngineRate || mono.empty()) {
+            if (stereo.size() < 2 * kEngineRate || (!haveCache && mono.empty())) {
                 if (isVideoFilePath(path)) return fail("Cannot read the sound of this video file: it has no audio track, or this system has no codec for it (or it is shorter than 1 second).");
                 return fail("Cannot decode this file (or it is shorter than 1 second).");
             }
@@ -572,20 +610,15 @@ struct Player::Impl {
             e->setSpeed(speedS); e->setSongVolume(volS);
             { MetronomeSettings off = metS; off.enabled = false; e->setMetronome(off); }
             if (!startDevice()) { delete e; return fail("Cannot open the sound output device."); }
-            { PlaybackEngine* old = engine.exchange(e); earlyPublished = true;
-              if (old) { old->pause(); std::this_thread::sleep_for(std::chrono::milliseconds(250)); delete old; } }
+            { PlaybackEngine* old = engine.exchange(e); earlyPublished = true; retireEngine(old); }
+            trace.mark("engine and sound device");
 
-            const std::string melP = modelDir + "/mel_spectrogram.onnx", netP = modelDir + "/beat_this.onnx";
-            const CacheNames names = cacheNamesFor(path);
-            cacheBase = names.base;
-            const std::string cacheFile = names.act;
-            migrateLegacyCache(names);
-            Activations act;
-            if (act.load(cacheFile)) { cached = true; }
+            if (haveCache) { cached = true; }
             else {
                 state = (int)PlayerState::Analyzing;
+                FgWait fgw(fgWaiting);                                           // the background analyses step aside (and give the network back at once)
                 std::unique_lock<std::mutex> net(analysisMu, std::defer_lock);   // waits while a background analysis holds the network
-                while (!net.try_lock()) { if (abortOpen) throw OpenAborted(); std::this_thread::sleep_for(std::chrono::milliseconds(50)); }
+                while (!net.try_lock()) { if (abortOpen) throw OpenAborted(); std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
                 if (act.load(cacheFile)) { cached = true; }            // ... which may have made exactly this analysis
                 else {
                     if (!analyzer) {
@@ -593,11 +626,13 @@ struct Player::Impl {
                         analyzer.reset(new BeatAnalyzer(melP, netP));
                     }
                     prog = 0.15f;
-                    act = analyzer->computeActivations(mono.data(), mono.size(), [this](float p) { prog = 0.15f + 0.85f * p; if (abortOpen.load()) throw OpenAborted(); });
+                    act = analyzer->computeActivations(mono.data(), mono.size(), [this](float p) { prog = 0.15f + 0.85f * p; if (abortOpen.load()) throw OpenAborted(); },
+                                                       [this] { return abortOpen.load(); });
                     analyzer.reset();   // free the network (~1 GB): it is needed only while a song is being analysed
                     bcpath::makeDir(cacheDir); act.save(cacheFile);
                 }
             }
+            trace.mark(cached ? "cache" : "analysis");
             { std::lock_guard<std::mutex> l(mu); lastActs = act; haveActs = true; }
             auto bm = std::make_shared<BeatMap>(decodeBeatMap(act, AnalyzerConfig::forMeterMode(meterMode.load())));
             if (bm->beats.size() < 8) return fail("Could not find a steady beat in this song.");
@@ -606,6 +641,8 @@ struct Player::Impl {
             e->setMetronome(metS); e->setCountIn(ciS); e->setClickSound(clickS); e->setClickSubdivision(subS);
             { std::lock_guard<std::mutex> l(mu); map = bm; }
             earlyPublished = false;
+            trace.mark("beat map");
+            traceWrite(trace, path, cached);
             prog = 1.f; state = (int)PlayerState::Ready;
         } catch (const OpenAborted&) { earlyPublished = false; prog = 0.f; state = (int)PlayerState::Idle;
         } catch (const std::exception& ex) { fail(std::string("Analysis failed: ") + ex.what()); }
@@ -679,8 +716,7 @@ void Player::unload() {
     m.stemState = (int)StemState::None; m.stemProg = 0.f; m.stemsOn = false;
     { std::lock_guard<std::mutex> l(m.mu); m.stemNamesV.clear(); m.stemErr.clear(); }
     if (m.worker.joinable()) m.worker.join();
-    PlaybackEngine* old = m.engine.exchange(nullptr);
-    if (old) { old->pause(); std::this_thread::sleep_for(std::chrono::milliseconds(250)); delete old; }
+    Impl::retireEngine(m.engine.exchange(nullptr));
     { std::lock_guard<std::mutex> l(m.mu); m.map.reset(); m.err.clear(); }
     m.prog = 0.f; m.state = (int)PlayerState::Idle;
 }
