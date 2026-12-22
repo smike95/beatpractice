@@ -328,3 +328,8 @@ svg.lucide.icon-sm { width: 16px !important; height: 16px !important; }
   .bp-success-ring, .bp-success-tick { stroke-dashoffset: 0; animation: none; }
   .bp-success-disc, .bp-success-bar { animation: none; }
 }
+
+/* loading of a track (the file is being read): the bars of a waveform swell one after another, left to right */
+@keyframes bp-wave { 0%, 100% { transform: scaleY(0.35); opacity: 0.25; } 45% { transform: scaleY(1); opacity: 0.9; } }
+.bp-wave-bar { transform-origin: center; transform: scaleY(0.35); opacity: 0.25; animation: bp-wave 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .bp-wave-bar { animation: none; transform: none; opacity: 0.5; } }
