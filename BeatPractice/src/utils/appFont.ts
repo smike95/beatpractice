@@ -26,7 +26,6 @@ export const FONTS: AppFont[] = [
   // stylised
   { id: "comfortaa", group: "styled", label: { uk: "Comfortaa (округлий)", en: "Comfortaa (rounded)" }, stack: `"Comfortaa Variable", ${SANS_FALLBACK}`, load: () => import("@fontsource-variable/comfortaa/wght.css") },
   { id: "oswald", group: "styled", label: { uk: "Oswald (вузький)", en: "Oswald (condensed)" }, stack: `"Oswald Variable", "Arial Narrow", ${SANS_FALLBACK}`, load: () => import("@fontsource-variable/oswald/wght.css") },
-  { id: "playfair", group: "styled", label: { uk: "Playfair Display (елегантний)", en: "Playfair Display (elegant)" }, stack: '"Playfair Display Variable", Georgia, serif', load: () => import("@fontsource-variable/playfair-display/wght.css") },
 ];
 
 const KEY = "beatpractice_font";

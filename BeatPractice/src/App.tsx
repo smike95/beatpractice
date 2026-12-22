@@ -7,6 +7,7 @@ import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
 import { Toast } from './components/Toast';
 import { useKeepAwake } from './utils/keepAwake';
+import { useMediaKeys } from './utils/mediaKeys';
 import { LoopsPanel } from './components/LoopsPanel';
 import { StemsPanel } from './components/StemsPanel';
 import { ClickMetronomePanel } from './components/ClickMetronomePanel';
@@ -19,6 +20,7 @@ import { ModelsBanner } from './components/ModelsBanner';
 import { Slider } from './components/Slider';
 import { WindowControls } from './components/WindowControls';
 import { isDesktop } from './platform';
+import { startWindowState } from './platform/windowState';
 import { AboutDialog } from './components/AboutDialog';
 import { usePlayer } from './player/usePlayer';
 import { PlaylistItem, ThemeMode } from './types';
@@ -69,6 +71,15 @@ export default function App() {
   const countInRemaining: number | null = player.countingIn ? 1 : null;
   const isCountInOn = metronomeConfig.countInBars > 0;
   useKeepAwake(isPlaying);   // the screen stays on while the music plays
+  {
+    const cur = playlist.find((p) => p.id === activeTrackId);
+    useMediaKeys({                                  // the media keys of the keyboard
+      enabled: !!track && !!cur, playing: isPlaying,
+      title: cur ? (cur.title || cur.name) : '', artist: cur?.artist ?? '',
+      onToggle: () => void player.togglePlay(), onNext: player.playNext, onPrev: player.skipBack,
+      onPause: () => { if (isPlaying) void player.togglePlay(); },
+    });
+  }
   const isLoadingAudio = player.loading;
   const analysisStatus =
     snap?.state === BC.DECODING
@@ -189,10 +200,14 @@ export default function App() {
     try { return localStorage.getItem('beatpractice_mixer_open') === '1'; } catch { return false; }
   });
   // desktop: opens maximized; the size and place of the last session come back if the person had set them
-  // the window is created hidden and always opens maximized; it is shown when the interface is ready
+  // the window is created hidden; the remembered size is put back and then the window is shown (windowState.ts)
   useEffect(() => {
     if (!isDesktop) return;
-    void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().show()).catch(() => {});
+    let off: (() => void) | undefined; let dead = false;
+    startWindowState().then((f) => { if (dead) f(); else off = f; }).catch(() => {
+      void import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().show()).catch(() => {});
+    });
+    return () => { dead = true; off?.(); };
   }, []);
   const toggleMixer = () => setMixerOpen((v) => {
     try { localStorage.setItem('beatpractice_mixer_open', v ? '0' : '1'); } catch { /* ignore */ }

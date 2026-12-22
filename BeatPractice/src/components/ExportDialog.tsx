@@ -92,6 +92,13 @@ export function ExportDialog(props: {
   const initial = useRef({ bpm: Math.round(currentBpm * 10) / 10, range: activeLoop !== null && loops[activeLoop] ? activeLoop : -1, click: metronomeOn, accent: accentOn, quiet: quiet.enabled, ci: Math.min(2, countInBars) }).current;
 
   const running = st?.state === 1;
+  // the settings of the dialog can be scrolled far down: when the export starts (or fails), the dialog scrolls up to the progress
+  const showProgress = running || !!err || st?.state === 3;
+  useEffect(() => {
+    if (!showProgress) return;
+    const el = document.getElementById("export-progress");
+    if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [showProgress]);
   const done = st?.state === 2;
 
   const poll = async () => {

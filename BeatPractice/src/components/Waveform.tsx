@@ -1,11 +1,10 @@
 import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Pencil, Trash2 } from "lucide-react";
 import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
 import { useAccentRgb } from "../utils/accent";
 import { TempoSection } from "../utils/sections";
-import { Switch } from "./Switch";
 import { FONT_EVENT, canvasFont } from "../utils/appFont";
 import { PositionSmoother } from "../utils/positionSmoother";
 
@@ -135,6 +134,9 @@ export function Waveform(props: Props) {
   const [viewStartS, setViewStart] = useState(0);   // the window start as stored; `viewStart` below is the one actually drawn
   const [follow, setFollow] = useState(true);
   const [dragSel, setDragSel] = useState<{ a: number; b: number } | null>(null);
+  const [focusedLoop, setFocusedLoop] = useState<number | null>(null);          // the loop on the top layer when loops overlap
+  const focusedRef = useRef<number | null>(null);
+  focusedRef.current = focusedLoop;
 
   const mainRef = useRef<HTMLCanvasElement>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -369,9 +371,6 @@ export function Waveform(props: Props) {
       ctx.lineWidth = 1.5;
       ctx.strokeRect(xOf(l.start) + 0.5, RULER_H + 1.5, Math.max(2, xOf(l.end) - xOf(l.start)) - 1, MAIN_H - RULER_H - 3);
       ctx.restore();
-      ctx.fillStyle = lc.solid;
-      ctx.font = canvasFont(16, true);
-      ctx.fillText(`${i + 1}`, xOf(l.start) + 6, MAIN_H - 9);
     });
     if (dragSel) {
       const a = Math.min(dragSel.a, dragSel.b), b = Math.max(dragSel.a, dragSel.b);
@@ -428,8 +427,11 @@ export function Waveform(props: Props) {
     ctx.font = canvasFont(16, true);
     ctx.textBaseline = "middle";
     const PAD = 8, GAP = 4;
-    const order = loops.map((_, i) => i).filter((i) => i !== activeLoop);
-    if (activeLoop !== null && loops[activeLoop]) order.push(activeLoop);   // the active loop is drawn last, on top
+    const focus = focusedRef.current !== null && loops[focusedRef.current] ? focusedRef.current : null;
+    const order = loops.map((_, i) => i).filter((i) => i !== activeLoop && i !== focus);
+    if (activeLoop !== null && loops[activeLoop] && activeLoop !== focus) order.push(activeLoop);   // the active loop is above the others
+    if (focus !== null) order.push(focus);                                                         // the loop that was clicked is on the very top
+    const rects: { i: number; left: number; right: number }[] = [];
     for (const i of order) {
       const l = loops[i];
       const x0 = xOf(l.start), x1 = xOf(l.end);
@@ -470,6 +472,13 @@ export function Waveform(props: Props) {
       ctx.fill();
       ctx.fillStyle = isAct ? c.text : c.solid;
       ctx.fillText(shown, left + PAD, RULER_H / 2 + 1);
+      const hl = Math.min(vx0, left), hr = Math.max(vx1, vx0 + 2, right);
+      rects.push({ i, left: hl + shiftPx, right: hr + shiftPx });
+      if (i === focus) {                                                        // the loop on the top layer: a frame round its header
+        ctx.strokeStyle = isDark ? "#ffffff" : "#000000";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(hl + 1, 1, Math.max(2, hr - hl - 2), RULER_H - 2);
+      }
       if (isAct) {
         ctx.fillStyle = c.solid;
         ctx.fillRect(x0 - 1, RULER_H, 4, MAIN_H - RULER_H);
@@ -479,6 +488,7 @@ export function Waveform(props: Props) {
     }
 
     ctx.restore();
+    headerRects.current = rects;
 
     // playhead (not shifted)
     const px = xOf(p);
@@ -511,7 +521,7 @@ export function Waveform(props: Props) {
     draw(playing ? smoothRef.current : position);
     return () => { if (drawMainFn.current === draw) drawMainFn.current = null; };
     // while playing the frame loop draws; the reports of the position do not redraw (only a change of anything else does)
-  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing, focusedLoop]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- minimap --------------------------------------------------------------------------------
   useEffect(() => {
@@ -548,6 +558,26 @@ export function Waveform(props: Props) {
 
   // ---- mouse on the main waveform --------------------------------------------------------------
   const dragRef = useRef<{ x0: number; t0: number; moved: boolean } | null>(null);
+
+  // ---- the header strip of a loop (in the ruler row): click = bring it to the top, double click = turn it on / off, right click = menu ----
+  const headerRects = useRef<{ i: number; left: number; right: number }[]>([]);   // set by the drawing, in drawing order: the last is on top
+  const headerDown = useRef<{ i: number; x: number } | null>(null);
+  const lastHeaderClick = useRef<{ i: number; t: number } | null>(null);
+  const [menu, setMenu] = useState<{ i: number; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<{ i: number; left: number; width: number; text: string } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (focusedLoop !== null && !loops[focusedLoop]) setFocusedLoop(null); }, [loops.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const headerAt = (clientX: number, clientY: number): number | null => {
+    const cv = mainRef.current; if (!cv) return null;
+    const r = cv.getBoundingClientRect();
+    const x = clientX - r.left, y = clientY - r.top;
+    if (y < 0 || y > RULER_H) return null;
+    for (let k = headerRects.current.length - 1; k >= 0; k--) {                 // the top layer first
+      const h = headerRects.current[k];
+      if (x >= h.left && x <= h.right && loops[h.i]) return h.i;
+    }
+    return null;
+  };
   const timeAt = (clientX: number): number => {
     const r = mainRef.current!.getBoundingClientRect();
     const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
@@ -585,6 +615,37 @@ export function Waveform(props: Props) {
     k = Math.min(barLines.length - 1, Math.max(0, k));
     return barLines[k];
   };
+  const onContextMenuMain = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const hit = headerAt(e.clientX, e.clientY);
+    if (hit === null || !mainBox.current) { setMenu(null); return; }
+    const r = mainBox.current.getBoundingClientRect();
+    setFocusedLoop(hit);
+    setMenu({ i: hit, x: Math.max(0, Math.min(e.clientX - r.left, r.width - 170)), y: Math.max(0, e.clientY - r.top) });
+  };
+  useEffect(() => {                                                              // the menu closes on a click elsewhere or Esc
+    if (!menu) return;
+    const down = (ev: PointerEvent) => { if (!menuRef.current?.contains(ev.target as Node)) setMenu(null); };
+    const key = (ev: KeyboardEvent) => { if (ev.key === "Escape") setMenu(null); };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("keydown", key); };
+  }, [menu]);
+  const startRename = (i: number) => {
+    const l = loops[i]; if (!l) return;
+    const h = headerRects.current.find((r) => r.i === i);
+    const left = Math.max(0, h ? h.left : 0);
+    setRenaming({ i, left, width: Math.max(150, Math.min(260, mainW - left)), text: l.name ?? loopLabel(l, i, lang) });
+    setMenu(null);
+  };
+  const commitRename = () => {
+    const r = renaming; setRenaming(null);
+    if (!r) return;
+    const l = loops[r.i]; if (!l || !onUpdateLoop) return;
+    const v = r.text.trim();
+    const { name: _old, ...rest } = l;
+    onUpdateLoop(r.i, v && v !== loopLabel(rest, r.i, lang) ? { ...rest, name: v } : rest);   // an empty name (or the default one) = the default name again
+  };
   const onEdgeDown = (e: React.PointerEvent, idx: number, edge: "start" | "end") => {
     if (barLines.length < 2) return;
     e.stopPropagation();
@@ -610,12 +671,18 @@ export function Waveform(props: Props) {
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (!song) return;
+    const hit = headerAt(e.clientX, e.clientY);
+    if (hit !== null) { headerDown.current = e.button === 0 ? { i: hit, x: e.clientX } : null; setMenu(null); return; }   // the header: not a seek, not a drag
+    if (e.button !== 0) return;
     (e.target as Element).setPointerCapture(e.pointerId);
     dragRef.current = { x0: e.clientX, t0: timeAt(e.clientX), moved: false };
   };
   const onPointerMove = (e: React.PointerEvent) => {
     const d = dragRef.current;
-    if (!d) return;
+    if (!d) {
+      (e.currentTarget as HTMLElement).style.cursor = headerAt(e.clientX, e.clientY) !== null ? "pointer" : "crosshair";
+      return;
+    }
     if (!d.moved && Math.abs(e.clientX - d.x0) > 6) d.moved = true;
     if (d.moved) {
       const span = barSpan(d.t0, timeAt(e.clientX));
@@ -623,6 +690,20 @@ export function Waveform(props: Props) {
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
+    const hd = headerDown.current;
+    if (hd) {
+      headerDown.current = null;
+      if (e.button !== 0 || Math.abs(e.clientX - hd.x) > 5) return;
+      const now = performance.now(), prev = lastHeaderClick.current;
+      if (prev && prev.i === hd.i && now - prev.t < 400) {                      // double click: the loop is turned on, or off if it was on
+        lastHeaderClick.current = null;
+        if (onActivateLoop) onActivateLoop(hd.i === activeLoop ? null : hd.i);
+      } else {                                                                 // click: the loop goes to the top layer
+        lastHeaderClick.current = { i: hd.i, t: now };
+        setFocusedLoop(hd.i);
+      }
+      return;
+    }
     const d = dragRef.current;
     dragRef.current = null;
     if (!d) return;
@@ -721,41 +802,33 @@ export function Waveform(props: Props) {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onContextMenu={onContextMenuMain}
           onWheel={onWheelMain}
         />
-        {/* at the right edge of every loop: the on/off switch in the ruler row (next to the name of the loop) and the trash can below it;
-            when the loop is too narrow for them, they sit just outside the loop */}
-        {song && duration > 0 && loops.map((l, i) => {
-          const x = ((l.start - viewStart) / viewDur) * mainW, x1 = ((l.end - viewStart) / viewDur) * mainW;
-          if (x1 < 0 || x > mainW) return null;                                   // the loop is out of the view
-          const BTN = 28, GAP = 6, W = onActivateLoop ? 40 : BTN;                 // 40 = the width of the switch (a little smaller, it sits in the ruler row)
-          const fitsInside = x1 - x >= W + 2 * GAP + 8;
-          const rawLeft = fitsInside ? Math.min(x1, mainW) - W - GAP : (x1 + GAP + W <= mainW - 2 ? x1 + GAP : x - W - GAP);
-          const left = Math.max(4, Math.min(mainW - W - 4, rawLeft));
-          const lc = loopColor(i, isDark);
-          const on = activeLoop === i;
-          const name = loopLabel(l, i, lang);
-          return (
-            <div key={i} style={{ left, top: 0, width: W }} className="pointer-events-none absolute flex flex-col items-end">
-              {/* the on/off switch sits in the ruler row, the same row as the name of the loop */}
-              {onActivateLoop && (
-                <span style={{ height: RULER_H }} className="pointer-events-auto flex items-center">
-                  <span className="inline-flex origin-right scale-90 rounded-full shadow ring-1 ring-black/20">
-                    <Switch checked={on} onChange={(v) => onActivateLoop(v ? i : null)}
-                      label={`${on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")} ${name}`}
-                      title={`${on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")}: ${name}`} />
-                  </span>
-                </span>
-              )}
-              <button type="button" aria-label={`${L("Видалити цикл", "Delete loop")} ${name}`} title={`${L("Видалити цикл", "Delete loop")}: ${name}`}
-                onClick={() => onRemoveLoop(i)}
-                style={{ background: lc.solid, color: lc.text, marginTop: onActivateLoop ? 6 : RULER_H + 6 }}
-                className="pointer-events-auto w-7 h-7 rounded-lg flex items-center justify-center shadow cursor-pointer opacity-90 hover:opacity-100">
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          );
-        })}
+        {/* right click on the header of a loop: the menu */}
+        {menu && loops[menu.i] && (
+          <div ref={menuRef} role="menu" style={{ left: menu.x, top: menu.y }}
+            className="absolute z-30 w-[170px] rounded-xl border border-line bg-surface py-1 text-sm shadow-lg">
+            <button type="button" role="menuitem" onClick={() => startRename(menu.i)}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink hover:bg-control cursor-pointer">
+              <Pencil className="w-4 h-4" /> {L("Перейменувати", "Rename")}
+            </button>
+            <button type="button" role="menuitem" onClick={() => { const i = menu.i; setMenu(null); setFocusedLoop(null); onRemoveLoop(i); }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-rose-400 hover:bg-control cursor-pointer">
+              <Trash2 className="w-4 h-4" /> {L("Видалити", "Delete")}
+            </button>
+          </div>
+        )}
+        {renaming && (
+          <input autoFocus value={renaming.text} maxLength={40}
+            aria-label={L("Назва циклу", "Loop name")}
+            style={{ left: renaming.left, top: 0, width: renaming.width, height: RULER_H }}
+            className="absolute z-30 px-2 text-sm font-bold rounded-sm border-2 border-accent bg-surface text-ink outline-none"
+            onChange={(e) => setRenaming({ ...renaming, text: e.target.value })}
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => { if (e.key === "Enter") commitRename(); else if (e.key === "Escape") setRenaming(null); e.stopPropagation(); }}
+            onBlur={commitRename} />
+        )}
         {/* handles on both edges of every loop (and a preview of the span while an edge is dragged) */}
         {song && duration > 0 && onUpdateLoop && loops.map((l, i) => {
           const lc = loopColor(i, isDark);
