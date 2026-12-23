@@ -1,5 +1,6 @@
 import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WaveFill } from "./WaveFill";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Pencil, Trash2 } from "lucide-react";
 import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
@@ -12,6 +13,8 @@ type Lang = "uk" | "en";
 
 interface Props {
   song: SongData | null;
+  loading?: boolean;                 // the track is being loaded: the place of the waveform shows the bars appearing
+  loadProgress?: number | null;      // 0..1 when known (the analysis), null while the file is only being read
   duration: number;
   position: number;
   playing: boolean;
@@ -125,7 +128,7 @@ export function drawPeaks(
 
 export function Waveform(props: Props) {
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
-  const { stemPeaks, stemGains } = props;
+  const { stemPeaks, stemGains, loading = false, loadProgress = null } = props;
   const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
@@ -134,9 +137,6 @@ export function Waveform(props: Props) {
   const [viewStartS, setViewStart] = useState(0);   // the window start as stored; `viewStart` below is the one actually drawn
   const [follow, setFollow] = useState(true);
   const [dragSel, setDragSel] = useState<{ a: number; b: number } | null>(null);
-  const [focusedLoop, setFocusedLoop] = useState<number | null>(null);          // the loop on the top layer when loops overlap
-  const focusedRef = useRef<number | null>(null);
-  focusedRef.current = focusedLoop;
 
   const mainRef = useRef<HTMLCanvasElement>(null);
   const miniRef = useRef<HTMLCanvasElement>(null);
@@ -427,10 +427,8 @@ export function Waveform(props: Props) {
     ctx.font = canvasFont(16, true);
     ctx.textBaseline = "middle";
     const PAD = 8, GAP = 4;
-    const focus = focusedRef.current !== null && loops[focusedRef.current] ? focusedRef.current : null;
-    const order = loops.map((_, i) => i).filter((i) => i !== activeLoop && i !== focus);
-    if (activeLoop !== null && loops[activeLoop] && activeLoop !== focus) order.push(activeLoop);   // the active loop is above the others
-    if (focus !== null) order.push(focus);                                                         // the loop that was clicked is on the very top
+    const order = loops.map((_, i) => i).filter((i) => i !== activeLoop);
+    if (activeLoop !== null && loops[activeLoop]) order.push(activeLoop);   // the active loop is drawn last, on top of the others
     const rects: { i: number; left: number; right: number }[] = [];
     for (const i of order) {
       const l = loops[i];
@@ -474,11 +472,7 @@ export function Waveform(props: Props) {
       ctx.fillText(shown, left + PAD, RULER_H / 2 + 1);
       const hl = Math.min(vx0, left), hr = Math.max(vx1, vx0 + 2, right);
       rects.push({ i, left: hl + shiftPx, right: hr + shiftPx });
-      if (i === focus) {                                                        // the loop on the top layer: a frame round its header
-        ctx.strokeStyle = isDark ? "#ffffff" : "#000000";
-        ctx.lineWidth = 2;
-        ctx.strokeRect(hl + 1, 1, Math.max(2, hr - hl - 2), RULER_H - 2);
-      }
+
       if (isAct) {
         ctx.fillStyle = c.solid;
         ctx.fillRect(x0 - 1, RULER_H, 4, MAIN_H - RULER_H);
@@ -521,7 +515,7 @@ export function Waveform(props: Props) {
     draw(playing ? smoothRef.current : position);
     return () => { if (drawMainFn.current === draw) drawMainFn.current = null; };
     // while playing the frame loop draws; the reports of the position do not redraw (only a change of anything else does)
-  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing, focusedLoop]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- minimap --------------------------------------------------------------------------------
   useEffect(() => {
@@ -559,14 +553,13 @@ export function Waveform(props: Props) {
   // ---- mouse on the main waveform --------------------------------------------------------------
   const dragRef = useRef<{ x0: number; t0: number; moved: boolean } | null>(null);
 
-  // ---- the header strip of a loop (in the ruler row): click = bring it to the top, double click = turn it on / off, right click = menu ----
+  // ---- the header strip of a loop (in the ruler row): double click = turn it on / off, right click = menu (rename, delete) ----
   const headerRects = useRef<{ i: number; left: number; right: number }[]>([]);   // set by the drawing, in drawing order: the last is on top
   const headerDown = useRef<{ i: number; x: number } | null>(null);
   const lastHeaderClick = useRef<{ i: number; t: number } | null>(null);
   const [menu, setMenu] = useState<{ i: number; x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState<{ i: number; left: number; width: number; text: string } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (focusedLoop !== null && !loops[focusedLoop]) setFocusedLoop(null); }, [loops.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const headerAt = (clientX: number, clientY: number): number | null => {
     const cv = mainRef.current; if (!cv) return null;
     const r = cv.getBoundingClientRect();
@@ -620,7 +613,6 @@ export function Waveform(props: Props) {
     const hit = headerAt(e.clientX, e.clientY);
     if (hit === null || !mainBox.current) { setMenu(null); return; }
     const r = mainBox.current.getBoundingClientRect();
-    setFocusedLoop(hit);
     setMenu({ i: hit, x: Math.max(0, Math.min(e.clientX - r.left, r.width - 170)), y: Math.max(0, e.clientY - r.top) });
   };
   useEffect(() => {                                                              // the menu closes on a click elsewhere or Esc
@@ -698,9 +690,8 @@ export function Waveform(props: Props) {
       if (prev && prev.i === hd.i && now - prev.t < 400) {                      // double click: the loop is turned on, or off if it was on
         lastHeaderClick.current = null;
         if (onActivateLoop) onActivateLoop(hd.i === activeLoop ? null : hd.i);
-      } else {                                                                 // click: the loop goes to the top layer
+      } else {                                                                 // the first click of a possible double click: nothing else happens
         lastHeaderClick.current = { i: hd.i, t: now };
-        setFocusedLoop(hd.i);
       }
       return;
     }
@@ -813,7 +804,7 @@ export function Waveform(props: Props) {
               className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink hover:bg-control cursor-pointer">
               <Pencil className="w-4 h-4" /> {L("Перейменувати", "Rename")}
             </button>
-            <button type="button" role="menuitem" onClick={() => { const i = menu.i; setMenu(null); setFocusedLoop(null); onRemoveLoop(i); }}
+            <button type="button" role="menuitem" onClick={() => { const i = menu.i; setMenu(null); onRemoveLoop(i); }}
               className="w-full flex items-center gap-2 px-3 py-2 text-left text-rose-400 hover:bg-control cursor-pointer">
               <Trash2 className="w-4 h-4" /> {L("Видалити", "Delete")}
             </button>
@@ -867,11 +858,13 @@ export function Waveform(props: Props) {
             {L("Стежити", "Follow")}
           </button>
         )}
-        {!song && (
-          <div className="absolute inset-0 flex items-center justify-center text-xs text-ink-4">
-            {L("Хвиля з’явиться після аналізу треку", "The waveform appears after the track is analysed")}
-          </div>
-        )}
+        {!song && (loading
+          ? <WaveFill progress={loadProgress} label={L("Завантаження треку", "Loading the track")} />
+          : (
+            <div className="absolute inset-0 flex items-center justify-center text-xs text-ink-4">
+              {L("Хвиля з’явиться після аналізу треку", "The waveform appears after the track is analysed")}
+            </div>
+          ))}
       </div>
       {zoom > 1 && (
         <div ref={scrollRef} onScroll={onScrollbar} className="overflow-x-auto overflow-y-hidden -mt-2" style={{ height: 18 }}>

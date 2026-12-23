@@ -57,21 +57,6 @@ const PHRASES: Record<Lang, string[]> = {
  * The waiting block of the analysis: a progress bar with the percentage and a funny phrase that changes every few seconds.
  * `phase` chooses the phrases: "reading" (the file is decoded) or "analysing" (the rhythm). `progress` is 0..1, or null while the length of the wait is not known (decoding): then the bar just moves.
  */
-// heights of the bars of the wave (the same every time, they only look random)
-const WAVE_BARS = Array.from({ length: 64 }, (_, i) => 0.25 + 0.75 * Math.abs(Math.sin(i * 0.73) * Math.cos(i * 0.21 + 1.3)));
-
-/** A calm picture of a waveform whose bars swell one after another from left to right (loading of the content of the window). */
-function LoadingWave(props: { label: string }) {
-  return (
-    <div className="flex h-10 items-center gap-[3px] overflow-hidden" role="status" aria-label={props.label}>
-      {WAVE_BARS.map((h, i) => (
-        <span key={i} className="bp-wave-bar flex-1 min-w-[2px] rounded-full bg-accent"
-          style={{ height: `${Math.round(h * 100)}%`, animationDelay: `${i * 45}ms` }} />
-      ))}
-    </div>
-  );
-}
-
 export function AnalysisProgress(props: { lang: Lang; progress: number | null; label: string; phase?: Phase }) {
   const { lang, progress, label, phase = "analysing" } = props;
   const list = (phase === "reading" ? READING_PHRASES : PHRASES)[lang];
@@ -88,13 +73,6 @@ export function AnalysisProgress(props: { lang: Lang; progress: number | null; l
         <span>{label}</span>
         {pct !== null && <span className="font-mono tabular-nums">{pct}%</span>}
       </div>
-      {pct === null
-        ? <LoadingWave label={label} />       // the file is being read: there is no percent to show, a quiet wave moves along instead
-        : (
-          <div className="h-2 overflow-hidden rounded-full bg-control" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-            <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${pct}%` }} />
-          </div>
-        )}
       <p className="min-h-[1.25rem] text-center text-xs text-ink-3" aria-live="off">{list[i]}</p>
     </div>
   );

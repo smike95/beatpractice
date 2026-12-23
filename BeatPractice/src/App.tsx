@@ -665,6 +665,8 @@ export default function App() {
             {track ? (
               <Waveform
                 song={song}
+                loading={isLoadingAudio}
+                loadProgress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
                 duration={track.duration}
                 position={currentTime}
                 playing={isPlaying}

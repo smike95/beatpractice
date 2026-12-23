@@ -174,7 +174,10 @@ function groupsOf(releases: any[]): { gid: string; rid: string }[] {
     const prim = String(g["primary-type"] ?? "");
     return sec.length * 10 + (prim === "Album" || prim === "Single" || prim === "EP" ? 0 : 3) + (r.status === "Official" ? 0 : 1);
   };
-  const sorted = releases.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => x.r);
+  // among the equal ones the EARLIEST release goes first: the first album or single of a song has the cover that belongs to it (later come
+  // reissues, box sets and "best of" records with other pictures); no date = last
+  const when = (r: any): string => String(r.date ?? r["release-group"]?.["first-release-date"] ?? "") || "9999";
+  const sorted = releases.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || when(a.r).localeCompare(when(b.r)) || a.i - b.i).map((x) => x.r);
   const seen = new Set<string>(), out: { gid: string; rid: string }[] = [];
   for (const r of sorted) {
     const gid = String(r["release-group"]?.id ?? r.id ?? "");

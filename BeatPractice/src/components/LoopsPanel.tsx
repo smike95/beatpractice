@@ -144,6 +144,8 @@ export function LoopsPanel(props: Props) {
         </div>
       )}
 
+      {/* the cards of the loops stand side by side in one row (they wrap onto the next row only when the window is narrow) */}
+      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(380px, 1fr))" }}>
       {loops.map((s, i) => {
         const on = activeLoop === i;
         const sel = selectedLoop === i;
@@ -206,6 +208,7 @@ export function LoopsPanel(props: Props) {
           </div>
         );
       })}
+      </div>
     </PanelCard>
   );
 }
