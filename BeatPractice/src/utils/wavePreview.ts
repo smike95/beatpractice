@@ -1,8 +1,8 @@
 /**
- * A small picture of the waveform of a track (480 values, one byte each), kept with the track in the playlist, so that the next time the
+ * A small picture of the waveform of a track (2000 values, one byte each), kept with the track in the playlist, so that the next time the
  * track is opened its wave can be drawn at once, while the file is still being read.
  */
-export const PREVIEW_N = 480;
+export const PREVIEW_N = 2000;   // at least one value per column of a wide window
 
 /** The peaks of the core (100 per second) -> PREVIEW_N values 0..1, as a base64 string of bytes. */
 export function makePreviewString(peaks: number[]): string {
@@ -14,18 +14,18 @@ export function makePreviewString(peaks: number[]): string {
   return btoa(bin);
 }
 
-/** the peaks -> n values 0..1 (the loudest of each piece), scaled so that the loudest of the song reaches the full height */
+/** the peaks -> n values 0..1 (the loudest of each piece), in the scale of the finished waveform (not stretched to full height) */
 export function reducePeaks(peaks: number[], n = PREVIEW_N): number[] {
   if (!peaks.length) return [];
-  const out = new Array<number>(n).fill(0);
-  let max = 0.0001;
-  for (let k = 0; k < n; k++) {
-    const a = Math.floor((k * peaks.length) / n), b = Math.max(a + 1, Math.floor(((k + 1) * peaks.length) / n));
+  const count = Math.min(n, peaks.length);
+  const out = new Array<number>(count).fill(0);
+  for (let k = 0; k < count; k++) {
+    const a = Math.floor((k * peaks.length) / count), b = Math.max(a + 1, Math.floor(((k + 1) * peaks.length) / count));
     let m = 0;
     for (let i = a; i < b && i < peaks.length; i++) if (peaks[i] > m) m = peaks[i];
-    out[k] = m; if (m > max) max = m;
+    out[k] = Math.min(1, m);
   }
-  return out.map((v) => v / max);
+  return out;
 }
 
 export function decodePreviewString(s: string | undefined): number[] | null {

@@ -55,10 +55,6 @@ const BAR_GAP_WIN = 40;
 const isWindows = isDesktop && typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 const BAR_GAP = isWindows ? BAR_GAP_WIN : 8;
 
-function formatPreviewTime(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
 
 export default function App() {
   const player = usePlayer();
@@ -378,35 +374,21 @@ export default function App() {
     </>
   );
 
-  // over the picture of the loading wave: what is going on, the percent, and (during the analysis) the player of the original
-  const loadingOverlay = isLoadingAudio ? (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 pointer-events-none">
-      <div className="rounded-xl bg-surface/75 px-5 py-2 shadow backdrop-blur-sm">
-        <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
-      </div>
-      {snap?.state === BC.ANALYZING && snap.duration > 0 && (
-                <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl bg-surface/80 px-3 py-1.5 backdrop-blur-sm" id="analysis-preview">
-                  <button
-                    onClick={() => player.togglePreview()}
-                    title={lang === 'en' ? 'Listen to the original while the analysis runs' : 'Послухати оригінал, поки триває аналіз'}
-                    className={`p-1.5 rounded-lg border cursor-pointer shrink-0 text-white ${snap.playing ? 'bg-control hover:bg-control-hover border-outline' : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500'}`}
-                  >
-                    {snap.playing ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
-                  </button>
-                  <span className="font-mono text-xs tabular-nums shrink-0">{formatPreviewTime(snap.position)}</span>
-                  <Slider
-                    min={0}
-                    max={snap.duration}
-                    step={0.1}
-                    value={Math.min(snap.position, snap.duration)}
-                    onChange={(v) => handleSeek(v)}
-                    ariaLabel={lang === 'en' ? 'Position' : 'Позиція'}
-                    className="flex-1 min-w-0"
-                  />
-                  <span className="font-mono text-xs tabular-nums shrink-0">{formatPreviewTime(snap.duration)}</span>
-                </div>
-              )}
-    </div>
+  // while loading: the status stands where the sections will be; the position of the original (playable during the analysis) where the minimap will be
+  const previewable = snap?.state === BC.ANALYZING && snap.duration > 0;
+  const loadingStatus = isLoadingAudio ? (
+    <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
+  ) : null;
+  const previewSeek = previewable && snap ? (
+    <Slider
+      min={0}
+      max={snap.duration}
+      step={0.1}
+      value={Math.min(snap.position, snap.duration)}
+      onChange={(v) => handleSeek(v)}
+      ariaLabel={lang === 'en' ? 'Position' : 'Позиція'}
+      className="w-full"
+    />
   ) : null;
 
   return (
@@ -561,7 +543,7 @@ export default function App() {
                 <button
                   id="btn-main-play-pause"
                   onClick={handleTogglePlay}
-                  disabled={isLoadingAudio}
+                  disabled={isLoadingAudio && !previewable}
                   className={`h-12 w-32 px-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg cursor-pointer ${
                     isPlaying
                       ? 'bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-[#1d1d1f] shadow-amber-400/30'
@@ -666,9 +648,10 @@ export default function App() {
                 song={song}
                 loading={isLoadingAudio}
                 loadWave={player.loadWave}
-                loadingOverlay={loadingOverlay}
+                loadingStatus={loadingStatus}
+                previewSeek={previewSeek}
                 loadProgress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
-                duration={track.duration}
+                duration={previewable && snap ? snap.duration : track.duration}
                 position={currentTime}
                 playing={isPlaying}
                 barTimes={player.barTimes}
@@ -722,6 +705,7 @@ export default function App() {
                 maxLoops={3}
                 isDark={isDark}
                 currentBar={currentBarNumber}
+                speed={speed}
                 countInOn={isCountInOn}
                 countInBars={metronomeConfig.countInBars}
                 onCountInBars={(n) => setMetronomeConfig((prev) => ({ ...prev, countInBars: n }))}

@@ -16,8 +16,10 @@ export function SpinField(props: {
   id?: string;
   disabled?: boolean;
   widthClass?: string;    // width of the text part
+  title?: string;         // hint over the text part
+  onDoubleClick?: () => void;
 }) {
-  const { value, min, max, step = 1, decimals = 0, onChange, label, id, disabled, widthClass = "w-14" } = props;
+  const { value, min, max, step = 1, decimals = 0, onChange, label, id, disabled, widthClass = "w-14", title, onDoubleClick } = props;
   const [draft, setDraft] = useState<string | null>(null);
   const clamp = (v: number) => Math.min(max, Math.max(min, v));
   const round = (v: number) => Number(v.toFixed(decimals));
@@ -39,6 +41,8 @@ export function SpinField(props: {
         disabled={disabled}
         aria-label={label}
         value={draft ?? value.toFixed(decimals)}
+        title={title}
+        onDoubleClick={onDoubleClick && (() => { setDraft(null); onDoubleClick(); })}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setDraft(e.target.value.replace(decimals > 0 ? /[^0-9.,]/g : /[^0-9]/g, "").slice(0, 6))}
         onBlur={commit}

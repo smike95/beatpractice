@@ -54,8 +54,9 @@ const PHRASES: Record<Lang, string[]> = {
 };
 
 /**
- * The waiting block of the analysis: a progress bar with the percentage and a funny phrase that changes every few seconds.
- * `phase` chooses the phrases: "reading" (the file is decoded) or "analysing" (the rhythm). `progress` is 0..1, or null while the length of the wait is not known (decoding): then the bar just moves.
+ * The status of loading, in one row (it stands in the block that later holds the sections): what is going on, the percentage and a
+ * funny phrase that changes every few seconds.
+ * `phase` chooses the phrases: "reading" (the file is decoded) or "analysing" (the rhythm). `progress` is 0..1, or null while it is not known.
  */
 export function AnalysisProgress(props: { lang: Lang; progress: number | null; label: string; phase?: Phase }) {
   const { lang, progress, label, phase = "analysing" } = props;
@@ -68,12 +69,10 @@ export function AnalysisProgress(props: { lang: Lang; progress: number | null; l
   }, [list]);
   const pct = progress === null ? null : Math.max(0, Math.min(100, Math.round(progress * 100)));
   return (
-    <div className="space-y-1 text-center" id="analysis-progress" role="status" aria-label={label}>
-      <div className="flex items-center justify-center gap-3 text-sm font-medium text-ink">
-        <span>{label}</span>
-        {pct !== null && <span className="font-mono tabular-nums">{pct}%</span>}
-      </div>
-      <p className="min-h-[1.25rem] text-xs text-ink-3" aria-live="off">{list[i]}</p>
+    <div className="flex min-w-0 flex-1 items-center gap-3" id="analysis-progress" role="status" aria-label={label}>
+      <span className="shrink-0 text-xs font-semibold text-ink">{label}</span>
+      {pct !== null && <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-accent-text">{pct}%</span>}
+      <span className="truncate text-xs text-ink-3" aria-live="off">{list[i]}</span>
     </div>
   );
 }

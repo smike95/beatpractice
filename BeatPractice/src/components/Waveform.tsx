@@ -16,7 +16,8 @@ interface Props {
   loading?: boolean;                 // the track is being loaded: the place of the waveform shows the bars appearing
   loadProgress?: number | null;      // 0..1 when known (the analysis), null while the file is only being read
   loadWave?: { values: number[]; fake: boolean } | null;   // the picture that is drawn while loading
-  loadingOverlay?: React.ReactNode;  // the message and the percent, over the picture
+  loadingStatus?: React.ReactNode;   // the message and the percent, in the place of the sections
+  previewSeek?: React.ReactNode;     // while the original can already be played: its position bar, in the place of the minimap
   duration: number;
   position: number;
   playing: boolean;
@@ -130,7 +131,7 @@ export function drawPeaks(
 
 export function Waveform(props: Props) {
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
-  const { stemPeaks, stemGains, loading = false, loadProgress = null, loadWave = null, loadingOverlay = null } = props;
+  const { stemPeaks, stemGains, loading = false, loadProgress = null, loadWave = null, loadingStatus = null, previewSeek = null } = props;
   const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
@@ -744,8 +745,10 @@ export function Waveform(props: Props) {
       </div>
 
       {/* sections */}
-      {sections.length > 1 && (
-        <div className="flex items-center gap-2 flex-wrap rounded-xl bg-canvas/60 border border-line px-3 py-2">
+      {/* one block of one height: the status while loading, then the sections (also a single one) */}
+      {(loading || sections.length > 0) && (
+        <div id="sections-block" className="flex min-h-[50px] items-center gap-2 flex-wrap rounded-xl bg-canvas/60 border border-line px-3 py-2">
+          {!song && loading ? loadingStatus : (<>
           <span className="text-xs font-semibold text-ink-3">{L("Секції:", "Sections:")}</span>
           {sections.map((s, i) => {
             const active = position >= s.startTime && position < s.endTime;
@@ -765,6 +768,7 @@ export function Waveform(props: Props) {
               </button>
             );
           })}
+          </>)}
         </div>
       )}
 
@@ -774,7 +778,8 @@ export function Waveform(props: Props) {
           <span>{L("Мінікарта треку", "Track minimap")}</span>
           <span className="font-mono">{totalBars ? `${barsText(totalBars, lang)} (${fmt(duration / sp)})` : ""}</span>
         </div>
-        <div ref={miniBox} className="rounded-lg overflow-hidden bg-canvas border border-line">
+        <div ref={miniBox} className="relative rounded-lg overflow-hidden bg-canvas border border-line">
+          {!song && previewSeek && <div className="absolute inset-0 flex items-center px-3">{previewSeek}</div>}
           <canvas
             ref={miniRef}
             style={{ width: "100%", height: MINI_H, display: "block", cursor: "pointer" }}
@@ -863,8 +868,7 @@ export function Waveform(props: Props) {
         {!song && (loading
           ? (
             <>
-              <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} progress={loadProgress} label={L("Завантаження треку", "Loading the track")} />
-              {loadingOverlay}
+              <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} progress={loadProgress} top={RULER_H} label={L("Завантаження треку", "Loading the track")} />
             </>
           )
           : (

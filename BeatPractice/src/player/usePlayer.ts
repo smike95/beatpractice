@@ -644,7 +644,7 @@ export function usePlayer() {
         const slots = item?.loops ?? [];
         const act = item?.activeLoop ?? null;
         setLoops(slots);
-        setSelectedLoop(0);
+        setSelectedLoop(act !== null && slots[act] ? act : 0);   // the highlighted card is the loop that is on
         if (act !== null && slots[act] && slots[act].end > slots[act].start) {
           const ok = await core.setLoop(slots[act].start, slots[act].end);
           if (stale()) return;
@@ -805,7 +805,13 @@ export function usePlayer() {
 
   /** Play: with an active loop it starts at the loop start, unless the paused position is inside the loop (then it just goes on). */
   const togglePlay = useCallback(async () => {
-    if (!ready || !snap) return;
+    if (!snap) return;
+    // while the rhythm is still being analysed the original song can already be played: the same button, Space and media keys
+    if (snap.state === BC.ANALYZING) {
+      if (snap.duration > 0) await (snap.playing ? core.pause() : core.play());
+      return;
+    }
+    if (!ready) return;
     if (snap.playing) { await core.pause(); return; }
     let pos = snap.position;
     if (loop.active && (pos < loop.start - 0.01 || pos >= loop.end - 0.01)) { pos = loop.start; await core.seek(pos); }
@@ -817,13 +823,6 @@ export function usePlayer() {
     }
     await core.play();
   }, [ready, snap, loop, metronomeConfig, barTimes]);
-
-  // While the rhythm is still being analysed the original song can already be played.
-  const togglePreview = useCallback(async () => {
-    if (!snap || snap.state !== BC.ANALYZING || snap.duration <= 0) return;
-    if (snap.playing) await core.pause();
-    else await core.play();
-  }, [snap]);
 
   const seek = useCallback((t: number) => {
     core.seek(Math.max(0, t)).catch(() => {});
@@ -1598,7 +1597,6 @@ export function usePlayer() {
     activateLoop,
     dragLoop,
     togglePlay,
-    togglePreview,
     seek,
     restart,
     changeBpm,

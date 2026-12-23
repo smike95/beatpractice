@@ -24,6 +24,7 @@ interface Props {
   onAdd: () => void;
   onRemove: (i: number) => void;
   currentBar: number; // 1-based bar the playhead is in
+  speed: number;      // the times are shown as on the clock of the player
   countInOn: boolean;               // the count-in is switched on (metronome settings)
   countInBars: number;              // the same setting as in the metronome settings: 0 = off, 1 or 2 bars
   onCountInBars: (n: number) => void;
@@ -40,9 +41,18 @@ function lastLE(arr: number[], t: number): number {
   return ans;
 }
 
-/** Bar number: type it, or use the up / down buttons to the right of the field. */
-function BarInput(props: { value: number; min: number; max: number; disabled?: boolean; onCommit: (v: number) => void }) {
-  return <SpinField value={props.value} min={props.min} max={props.max} disabled={props.disabled} onChange={props.onCommit} label="№" widthClass="w-14" />;
+/** Bar number: type it, use the up / down buttons, or double click to take the bar under the playhead. */
+function BarInput(props: { value: number; min: number; max: number; disabled?: boolean; hint: string; onCommit: (v: number) => void; onCurrent: () => void }) {
+  return <SpinField value={props.value} min={props.min} max={props.max} disabled={props.disabled} onChange={props.onCommit}
+    title={props.hint} onDoubleClick={props.onCurrent} label="№" widthClass="w-14" />;
+}
+
+const MS_KEY = "loopTimeMs";
+
+function timeText(sec: number, ms: boolean): string {
+  const total = ms ? Math.round(sec * 1000) : Math.round(sec) * 1000;
+  const m = Math.floor(total / 60000), s = Math.floor(total / 1000) % 60;
+  return `${m}:${String(s).padStart(2, "0")}${ms ? "." + String(total % 1000).padStart(3, "0") : ""}`;
 }
 
 /** The loop's name with a pencil (as for the track title): the pencil turns the name into a field; Enter / leaving applies, Esc cancels; empty = "Loop N". */
@@ -97,6 +107,26 @@ export function LoopsPanel(props: Props) {
 
   const btn = btnStyle.secondary;
 
+  // the precision of the times over the fields: seconds, or milliseconds (right click on a time)
+  const [ms, setMs] = useState(() => localStorage.getItem(MS_KEY) === "1");
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", key);
+    window.addEventListener("scroll", close, true);
+    return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", key); window.removeEventListener("scroll", close, true); };
+  }, [menu]);
+  const toggleMs = () => { localStorage.setItem(MS_KEY, ms ? "0" : "1"); setMs(!ms); setMenu(null); };
+  const time = (t: number) => (
+    <span className="font-mono text-xs tabular-nums text-ink-3 cursor-context-menu select-none"
+      onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}>
+      {timeText(t / (props.speed || 1), ms)}
+    </span>
+  );
+
   return (
     <PanelCard
       info={<>{L(
@@ -106,46 +136,34 @@ export function LoopsPanel(props: Props) {
       icon={<Repeat className="w-6 h-6" />}
       title={L("Цикли по тактах", "Bar loops")}
       actions={
-        <button className={btn} disabled={!ready || loops.length === 0 || loops.length >= maxLoops} onClick={props.onAdd}
-          title={loops.length >= maxLoops ? L("Максимум 3 цикли", "Up to 3 loops") : ""}>
-          <span className="inline-flex items-center gap-1"><Plus className="w-6 h-6" />{L("Цикл", "Loop")}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-xs font-semibold text-ink-2">{L("Відлік", "Count-in")}</span>
+          <Segmented
+            id="select-countin-bars-loops-tab"
+            ariaLabel={L("Відлік", "Count-in")}
+            value={props.countInBars}
+            onChange={props.onCountInBars}
+            options={[{ value: 0, label: L("Вимк", "Off") }, { value: 1, label: L("1 такт", "1 bar") }, { value: 2, label: L("2 такти", "2 bars") }]}
+          />
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="text-xs font-semibold text-ink-2">{L("Перед кожним циклом", "Before every loop")}</span>
+          <Segmented
+            id="switch-countin-on-loop-loops-tab"
+            ariaLabel={L("Перед кожним циклом", "Before every loop")}
+            value={props.countInOnLoop}
+            onChange={props.onCountInOnLoop}
+            disabled={!props.countInOn}
+            options={[{ value: false, label: L("Вимк", "Off") }, { value: true, label: L("Увімк", "On"), title: props.countInOn ? undefined : L("Спершу оберіть тривалість відліку", "Choose the length of the count-in first") }]}
+          />
+          </div>
+        </div>
       }
     >
 
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-xs font-semibold text-ink-2">{L("Відлік", "Count-in")}</span>
-        <Segmented
-          id="select-countin-bars-loops-tab"
-          ariaLabel={L("Відлік", "Count-in")}
-          value={props.countInBars}
-          onChange={props.onCountInBars}
-          options={[{ value: 0, label: L("Вимк", "Off") }, { value: 1, label: L("1 такт", "1 bar") }, { value: 2, label: L("2 такти", "2 bars") }]}
-        />
-        </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-xs font-semibold text-ink-2">{L("Перед кожним циклом", "Before every loop")}</span>
-        <Segmented
-          id="switch-countin-on-loop-loops-tab"
-          ariaLabel={L("Перед кожним циклом", "Before every loop")}
-          value={props.countInOnLoop}
-          onChange={props.onCountInOnLoop}
-          disabled={!props.countInOn}
-          options={[{ value: false, label: L("Вимк", "Off") }, { value: true, label: L("Увімк", "On"), title: props.countInOn ? undefined : L("Спершу оберіть тривалість відліку", "Choose the length of the count-in first") }]}
-        />
-        </div>
-      </div>
-
-      {loops.length === 0 && (
-        <div className="rounded-xl border border-dashed border-outline p-4 flex items-center justify-between gap-3 flex-wrap">
-          <div className="text-sm text-ink-2 font-semibold">{L("Цикл не задано", "No loop set")}</div>
-          <button className={btn} disabled={!ready} onClick={props.onAdd}>{L("Створити з поточного такту", "Create from the current bar")}</button>
-        </div>
-      )}
-
       {/* the cards of the loops stand side by side in one row (they wrap onto the next row only when the window is narrow) */}
-      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(380px, 1fr))" }}>
+      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(350px, 100%), 1fr))" }}>
       {loops.map((s, i) => {
         const on = activeLoop === i;
         const sel = selectedLoop === i;
@@ -158,17 +176,17 @@ export function LoopsPanel(props: Props) {
             role="button"
             tabIndex={0}
             onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); props.onSelect(i); } }}
-            style={{ borderColor: sel ? col.solid : undefined, background: sel ? col.fill : undefined }}
-            className={`rounded-xl border-2 p-3 space-y-3 cursor-pointer transition-colors duration-150 ${sel ? "" : "border-line"}`}
+            style={{ borderColor: col.solid, background: sel ? col.fill : undefined }}
+            className="rounded-xl border-2 p-3 space-y-3 cursor-pointer transition-colors duration-150"
           >
-            {/* the first row: the number, the name, the length, and right after them the switch and the trash can */}
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {/* the first row: the number, the name, the length; the switch and the trash can at the right edge */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
               <span style={{ background: on ? col.solid : undefined, color: on ? col.text : undefined, borderColor: col.solid }}
                 className={`w-5 h-5 shrink-0 rounded-md border text-xs flex items-center justify-center font-mono ${on ? "" : "bg-control text-ink-2"}`}>{i + 1}</span>
               <NameEditor value={s.name ?? ""} shown={loopLabel(s, i, lang)} label={L("Змінити назву циклу", "Rename the loop")}
                 onCommit={(v) => props.onUpdate(i, { start: s.start, end: s.end, ...(v ? { name: v } : {}) })} />
               <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{barsText(tb - fb + 1, lang)}</span>
-              <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              <div className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <span className="text-xs font-semibold text-ink-3"><StableLabel align="text-right" active={on ? 1 : 0} labels={[L("Вимкнено", "Off"), L("Грає", "Playing")]} /></span>
                 <Switch
                   checked={on}
@@ -185,38 +203,45 @@ export function LoopsPanel(props: Props) {
                 </button>
               </div>
             </div>
-            {/* the second row: the two bars, each with its own button under it */}
-            <div className="flex flex-wrap items-start gap-x-6 gap-y-3 text-xs text-ink-2" onClick={(e) => e.stopPropagation()}>
-              <div className="flex flex-col items-start gap-2">
-                <label className="flex items-center gap-1.5">
-                  {L("З такту", "From bar")}
-                  <BarInput value={fb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
-                    onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(v, Math.max(v, tb))))} />
-                </label>
-                <button className={btn} disabled={!ready || total === 0}
-                  title={L("Початок циклу = поточний такт", "The loop starts at the current bar")}
-                  onClick={() => props.onUpdate(i, keepName(s, slotFromBars(currentBar, Math.max(currentBar, tb))))}>
-                  {L("Початок = поточний", "Start = current")}
-                </button>
+            {/* the second row: the two bars, evenly spread, each with its time over the field */}
+            <div className="grid grid-cols-2 gap-x-3 text-xs text-ink-2" onClick={(e) => e.stopPropagation()}>
+              <div className="justify-self-center grid grid-cols-[auto_auto] items-center justify-items-center gap-x-1.5 gap-y-1">
+                <span className="col-start-2">{time(s.start)}</span>
+                <span>{L("З такту", "From bar")}</span>
+                <BarInput value={fb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
+                  hint={L("Подвійний клік — встановити поточний такт", "Double click to set the current bar")}
+                  onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(v, Math.max(v, tb))))}
+                  onCurrent={() => props.onUpdate(i, keepName(s, slotFromBars(currentBar, Math.max(currentBar, tb))))} />
               </div>
-              <div className="flex flex-col items-start gap-2">
-                <label className="flex items-center gap-1.5">
-                  {L("по такт", "to bar")}
-                  <BarInput value={tb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
-                    onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, v), v)))} />
-                  <span className="text-ink-4">/ {total || "—"}</span>
-                </label>
-                <button className={btn} disabled={!ready || total === 0}
-                  title={L("Кінець циклу = поточний такт", "The loop ends at the current bar")}
-                  onClick={() => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, currentBar), currentBar)))}>
-                  {L("Кінець = поточний", "End = current")}
-                </button>
+              <div className="justify-self-center grid grid-cols-[auto_auto] items-center justify-items-center gap-x-1.5 gap-y-1">
+                <span className="col-start-2">{time(s.end)}</span>
+                <span>{L("по такт", "to bar")}</span>
+                <BarInput value={tb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
+                  hint={L("Подвійний клік — встановити поточний такт", "Double click to set the current bar")}
+                  onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, v), v)))}
+                  onCurrent={() => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, currentBar), currentBar)))} />
               </div>
             </div>
           </div>
         );
       })}
+      {/* "+ Loop" stands where the next loop will appear; with all the loops taken it is gone */}
+      {loops.length < maxLoops && (
+        <div className="flex items-center justify-start">
+          <button className={btn} disabled={!ready} onClick={props.onAdd}
+            title={L("Новий цикл з поточного такту", "New loop from the current bar")}>
+            <span className="inline-flex items-center gap-1"><Plus className="w-6 h-6" />{L("Цикл", "Loop")}</span>
+          </button>
+        </div>
+      )}
       </div>
+      {menu && (
+        <div role="menu" style={{ left: menu.x, top: menu.y }} className="fixed z-50 rounded-xl border border-line bg-surface py-1 text-sm shadow-lg">
+          <button type="button" role="menuitem" onClick={toggleMs} className="block w-full px-3 py-2 text-left text-ink hover:bg-control cursor-pointer">
+            {ms ? L("Точність — секунди", "Precision: seconds") : L("Точність — мілісекунди", "Precision: milliseconds")}
+          </button>
+        </div>
+      )}
     </PanelCard>
   );
 }

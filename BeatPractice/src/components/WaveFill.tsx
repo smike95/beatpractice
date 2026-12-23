@@ -5,11 +5,12 @@ import { useEffect, useRef } from "react";
  * peaks as soon as the sound is decoded) is drawn from left to right as the loading goes on. A track that has never been read gets an
  * invented wave, blurred so that nobody takes it for the real one.
  *
- * `progress` is the share that is drawn (the analysis reports it); null = no percent is known (the file is being read): the picture is
- * drawn by itself, quickly at first and then slowly, until the loading ends and the real waveform takes the place.
+ * `progress` is the share that is drawn (the analysis reports it); null = no percent is known (the file is being read): nothing is filled,
+ * only a light runs over the faint picture, so the drawing never runs ahead of the percent.
+ * The wave stands in the same place and has the same height and column width as the finished one (`top` = the height of the bar ruler).
  */
-export function WaveFill(props: { values: number[]; fake: boolean; progress: number | null; label: string }) {
-  const { values, fake, progress, label } = props;
+export function WaveFill(props: { values: number[]; fake: boolean; progress: number | null; label: string; top: number }) {
+  const { values, fake, progress, label, top } = props;
   const cv = useRef<HTMLCanvasElement>(null);
   const prog = useRef<number | null>(progress);
   prog.current = progress;
@@ -21,7 +22,7 @@ export function WaveFill(props: { values: number[]; fake: boolean; progress: num
     const parent = c.parentElement as HTMLElement;
     let raf = 0, w = 0, h = 0;
     const t0 = performance.now();
-    let shown = 0;                                              // the share that is drawn now (it only grows)
+    let shown = 0;                                              // the share that is filled now (it only grows)
     const size = () => {
       const r = parent.getBoundingClientRect(); const dpr = window.devicePixelRatio || 1;
       w = Math.max(1, Math.round(r.width)); h = Math.max(1, Math.round(r.height));
@@ -35,25 +36,26 @@ export function WaveFill(props: { values: number[]; fake: boolean; progress: num
     const frame = (now: number) => {
       const ctx = c.getContext("2d");
       if (ctx) {
-        const t = (now - t0) / 1000;
-        // where the drawing should be: the reported progress, or (no percent known) a curve that is quick at first and then creeps
-        const target = prog.current !== null ? Math.max(0, Math.min(1, prog.current)) : (reduced ? 0.6 : 0.93 * (1 - Math.exp(-t / 0.5)) + Math.min(0.06, t * 0.004));
-        shown = Math.max(shown, shown + (target - shown) * 0.18);   // smooth, never goes back
+        const known = prog.current !== null;
+        const target = known ? Math.max(0, Math.min(1, prog.current as number)) : 0;
+        shown = Math.max(shown, shown + (target - shown) * 0.18);   // smooth, never goes back and never passes the report
         const color = getComputedStyle(c).color;
         const v = vals.current; const n = v.length;
         ctx.clearRect(0, 0, w, h);
         if (n) {
-          const mid = h / 2, front = shown * w;
+          const waveH = h - top, mid = top + waveH / 2, front = shown * w;
+          const light = !known && !reduced ? (((now - t0) / 1600) % 1) * (w + 160) - 80 : null;
           for (let x = 0; x < w; x++) {
-            const a = Math.max(1, v[Math.min(n - 1, Math.floor((x / w) * n))] * (h / 2 - 6));
-            ctx.globalAlpha = x <= front ? 0.85 : 0.1;          // drawn part, and a faint trace of what is still to come
+            const i0 = Math.floor((x * n) / w), i1 = Math.max(i0 + 1, Math.floor(((x + 1) * n) / w));
+            let m = 0;
+            for (let i = i0; i < i1 && i < n; i++) if (v[i] > m) m = v[i];
+            const a = Math.max(0.5, m * (waveH / 2 - 1));
+            const near = light === null ? 0 : Math.max(0, 1 - Math.abs(x - light) / 80);
+            ctx.globalAlpha = x < front ? 0.85 : 0.14 + 0.3 * near;
             ctx.fillStyle = color;
             ctx.fillRect(x, mid - a, 1, a * 2);
           }
           ctx.globalAlpha = 1;
-          const g = ctx.createLinearGradient(Math.max(0, front - 40), 0, front + 2, 0);   // a soft edge of the drawing
-          g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(1, "rgba(255,255,255,0.25)");
-          ctx.fillStyle = g; ctx.fillRect(Math.max(0, front - 40), 0, Math.min(w, 42), h);
         }
       }
       raf = requestAnimationFrame(frame);
