@@ -61,7 +61,11 @@ function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
     if (raw) {
       const j = JSON.parse(raw);
       if (Array.isArray(j.items)) {
-        const items = j.items.map((it: any) => {
+        const items = j.items.map((it0: any) => {
+          // a track that was marked "searched" but has neither a name nor a cover (a "nothing found" that was believed too early) is searched again,
+          // for two more starts at most
+          const it = it0.lookupTried && !it0.lookupDeclined && !it0.artist && !it0.title && !it0.cover && !it0.suggestion && (it0.lookupMisses ?? 0) < 2
+            ? { ...it0, lookupTried: false, lookupMisses: (it0.lookupMisses ?? 0) + 1 } : it0;
           if (Array.isArray(it.loops)) return it;
           const old = it.loop;
           const has = old && old.end > old.start;
@@ -80,6 +84,8 @@ function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
 const recognising = new Set<string>();   // tracks whose search is running now
 const givenUp = new Set<string>();       // tracks whose search failed on the network every time in this session (tried again at the next start or when the track is opened)
 const ATTEMPT_PAUSES = [0, 4000, 12000]; // up to three attempts in a row; the first one at once
+const MAX_MISSES = 3;                     // "searched, nothing found" is believed only the third time (it can be a hiccup of the database)
+const retryTimes = new Map<string, number>();   // how many times a failed search was scheduled again in this session
 
 /**
  * Quietly recognises artist, title and cover from the file name (or from the tags the track already has) and never shows an error.
@@ -88,7 +94,7 @@ const ATTEMPT_PAUSES = [0, 4000, 12000]; // up to three attempts in a row; the f
  * it tries again after a few seconds, up to three times in a row.
  * Returns "done" when the search got its answers (found, or sure there is nothing), "failed" when it did not, "busy" when it is already running.
  */
-async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefined, patch: (id: string, f: (it: PlaylistItem) => PlaylistItem) => void): Promise<"done" | "failed" | "busy"> {
+async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefined, patch: (id: string, f: (it: PlaylistItem) => PlaylistItem) => void): Promise<"done" | "none" | "failed" | "busy"> {
   if (recognising.has(id)) return "busy";
   recognising.add(id);
   try {
@@ -131,8 +137,10 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
           if (x.suggestion) return x;
           return { ...x, suggestion: { ...(fillText ? { artist: r.artist, title: r.title } : {}), ...(wantCover ? { cover: r.cover } : {}) } };
         });
-        // found with everything it was asked for, or the database is sure it has nothing: no point in asking again
-        if (res.completed && (r ? (r.cover || !needCover) : true)) return "done";
+        // found with everything it was asked for: no point in asking again
+        if (res.completed && r && (r.cover || !needCover)) return "done";
+        // the database answered and has nothing: believed only after several sessions (see MAX_MISSES), not at once
+        if (res.completed && !r) return "none";
       } catch { /* silent by design; the next attempt follows */ } finally { clearTimeout(stop); }
     }
     return "failed";
@@ -468,8 +476,21 @@ export function usePlayer() {
     if (!loadLookupEnabled()) return;
     const r = await recogniseTrack(id, () => playlistRef.current.find((p) => p.id === id), patchItem);
     if (r === "done") { givenUp.delete(id); patchItem(id, (it) => ({ ...it, lookupTried: true })); }
-    else if (r === "failed") givenUp.add(id);
+    else if (r === "none") {
+      givenUp.add(id);                                          // not again in this session; the next start tries once more
+      patchItem(id, (it) => { const m = (it.lookupMisses ?? 0) + 1; return { ...it, lookupMisses: m, ...(m >= MAX_MISSES ? { lookupTried: true } : {}) }; });
+    } else if (r === "failed") {
+      givenUp.add(id);
+      const n = retryTimes.get(id) ?? 0;                        // the network was not there: again after a minute and a half, three times at most
+      if (n < 3) { retryTimes.set(id, n + 1); setTimeout(() => { givenUp.delete(id); setLookupKick((k) => k + 1); }, 90000); }
+    }
   }, [patchItem]);
+  const [lookupKick, setLookupKick] = useState(0);
+  useEffect(() => {                                            // the network is back: tracks that failed are tried again
+    const on = () => { givenUp.clear(); setLookupKick((k) => k + 1); };
+    window.addEventListener("online", on);
+    return () => window.removeEventListener("online", on);
+  }, []);
   const startRecognitionRef = useRef(startRecognition);
   startRecognitionRef.current = startRecognition;
   const pumping = useRef(false);
@@ -490,7 +511,7 @@ export function usePlayer() {
       } finally { pumping.current = false; }
     }, 1500);
     return () => clearTimeout(timer);
-  }, [playlist.length]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [playlist.length, lookupKick]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- opening tracks -------------------------------------------------------------------------
   const openTrack = useCallback(async (item: PlaylistItem) => {
