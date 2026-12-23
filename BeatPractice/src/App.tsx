@@ -378,6 +378,37 @@ export default function App() {
     </>
   );
 
+  // over the picture of the loading wave: what is going on, the percent, and (during the analysis) the player of the original
+  const loadingOverlay = isLoadingAudio ? (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 pointer-events-none">
+      <div className="rounded-xl bg-surface/75 px-5 py-2 shadow backdrop-blur-sm">
+        <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
+      </div>
+      {snap?.state === BC.ANALYZING && snap.duration > 0 && (
+                <div className="pointer-events-auto flex w-full max-w-xl items-center gap-3 rounded-xl bg-surface/80 px-3 py-1.5 backdrop-blur-sm" id="analysis-preview">
+                  <button
+                    onClick={() => player.togglePreview()}
+                    title={lang === 'en' ? 'Listen to the original while the analysis runs' : 'Послухати оригінал, поки триває аналіз'}
+                    className={`p-1.5 rounded-lg border cursor-pointer shrink-0 text-white ${snap.playing ? 'bg-control hover:bg-control-hover border-outline' : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500'}`}
+                  >
+                    {snap.playing ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
+                  </button>
+                  <span className="font-mono text-xs tabular-nums shrink-0">{formatPreviewTime(snap.position)}</span>
+                  <Slider
+                    min={0}
+                    max={snap.duration}
+                    step={0.1}
+                    value={Math.min(snap.position, snap.duration)}
+                    onChange={(v) => handleSeek(v)}
+                    ariaLabel={lang === 'en' ? 'Position' : 'Позиція'}
+                    className="flex-1 min-w-0"
+                  />
+                  <span className="font-mono text-xs tabular-nums shrink-0">{formatPreviewTime(snap.duration)}</span>
+                </div>
+              )}
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans selection:bg-control-hover selection:text-ink">
       {isWindows && <div className="fixed top-0 right-0 z-50"><WindowControls lang={lang} /></div>}
@@ -432,38 +463,6 @@ export default function App() {
 
         {/* MAIN INTERACTIVE CONTENT */}
         <main className="flex-1 min-w-0 px-4 sm:px-6 py-4 space-y-4 pb-28 md:pb-8" style={isWindows ? { paddingTop: BAR_GAP_WIN + 8 } : isMac ? { paddingTop: 32 } : undefined}>
-          {/* Loading Overlay */}
-          {isLoadingAudio && (
-            <div className="bg-surface/90 border border-outline rounded-xl p-3 text-ink-2 space-y-2">
-              <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
-              {snap?.state === BC.ANALYZING && snap.duration > 0 && (
-                <div className="flex items-center gap-3" id="analysis-preview">
-                  <button
-                    onClick={() => player.togglePreview()}
-                    title={lang === 'en' ? 'Listen to the original while the analysis runs' : 'Послухати оригінал, поки триває аналіз'}
-                    className={`p-1.5 rounded-lg border cursor-pointer shrink-0 text-white ${snap.playing ? 'bg-control hover:bg-control-hover border-outline' : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500'}`}
-                  >
-                    {snap.playing ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
-                  </button>
-                  <span className="font-mono text-xs tabular-nums shrink-0">{formatPreviewTime(snap.position)}</span>
-                  <Slider
-                    min={0}
-                    max={snap.duration}
-                    step={0.1}
-                    value={Math.min(snap.position, snap.duration)}
-                    onChange={(v) => handleSeek(v)}
-                    ariaLabel={lang === 'en' ? 'Position' : 'Позиція'}
-                    className="flex-1 min-w-0"
-                  />
-                  <span className="font-mono text-xs tabular-nums shrink-0">{formatPreviewTime(snap.duration)}</span>
-                </div>
-              )}
-              {snap?.state === BC.ANALYZING && snap.duration > 0 && (
-                <p className="text-xs text-ink-3 text-center">{lang === 'en' ? 'You can listen to the original track while the analysis is running.' : 'Поки триває аналіз, можна послухати оригінальний трек.'}</p>
-              )}
-            </div>
-          )}
-
           {/* Master Playback Transport Bar */}
           {/* Track bar: the top of the card with the track; when the page scrolls it stays under the top edge of the window and casts a shadow */}
           {/* before a track is open the main part has only the add-file field and the free metronome */}
@@ -666,6 +665,8 @@ export default function App() {
               <Waveform
                 song={song}
                 loading={isLoadingAudio}
+                loadWave={player.loadWave}
+                loadingOverlay={loadingOverlay}
                 loadProgress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
                 duration={track.duration}
                 position={currentTime}

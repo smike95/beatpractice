@@ -156,6 +156,8 @@ export const core = {
   setClickSound: (id: number) => invoke<void>("core_set_click_sound", { id }),
   setClickSubdivision: (mode: number) => invoke<void>("core_set_click_subdivision", { mode }),
   songData: () => invoke<SongData>("core_song_data"),
+  /** the waveform only: usable as soon as the sound is decoded, while the analysis still runs */
+  peaks: () => invoke<number[]>("core_peaks"),
   play: () => invoke<void>("core_play"),
   pause: () => invoke<void>("core_pause"),
   seek: (seconds: number) => invoke<void>("core_seek", { seconds }),

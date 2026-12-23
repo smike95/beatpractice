@@ -15,6 +15,8 @@ interface Props {
   song: SongData | null;
   loading?: boolean;                 // the track is being loaded: the place of the waveform shows the bars appearing
   loadProgress?: number | null;      // 0..1 when known (the analysis), null while the file is only being read
+  loadWave?: { values: number[]; fake: boolean } | null;   // the picture that is drawn while loading
+  loadingOverlay?: React.ReactNode;  // the message and the percent, over the picture
   duration: number;
   position: number;
   playing: boolean;
@@ -128,7 +130,7 @@ export function drawPeaks(
 
 export function Waveform(props: Props) {
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
-  const { stemPeaks, stemGains, loading = false, loadProgress = null } = props;
+  const { stemPeaks, stemGains, loading = false, loadProgress = null, loadWave = null, loadingOverlay = null } = props;
   const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
@@ -859,7 +861,12 @@ export function Waveform(props: Props) {
           </button>
         )}
         {!song && (loading
-          ? <WaveFill progress={loadProgress} label={L("Завантаження треку", "Loading the track")} />
+          ? (
+            <>
+              <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} progress={loadProgress} label={L("Завантаження треку", "Loading the track")} />
+              {loadingOverlay}
+            </>
+          )
           : (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-ink-4">
               {L("Хвиля з’явиться після аналізу треку", "The waveform appears after the track is analysed")}

@@ -5,6 +5,7 @@ import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
 import { lookupTrackEx, loadLookupEnabled } from "../utils/trackLookup";
+import { decodePreviewString, fakePreview, makePreviewString, reducePeaks } from "../utils/wavePreview";
 import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates";
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
 import { bpmSpan } from "../utils/bpm";
@@ -276,6 +277,8 @@ export function usePlayer() {
   // a short message in the corner (not an error line under the waveform)
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeSeq = useRef(0);
+  const [loadWave, setLoadWave] = useState<{ values: number[]; fake: boolean } | null>(null);   // the picture drawn in the place of the waveform while loading
+  const peaksFor = useRef(-1);
   const openStartedAt = useRef(0);   // when the last track was asked to open (a green message appears only after a wait that was noticeable)
   const noticeRef = useRef<Notice | null>(null);
   noticeRef.current = notice;
@@ -501,6 +504,8 @@ export function usePlayer() {
     setLoops([]);
     setActiveLoop(null);
     setLoopChoice(null);
+    { const pv = decodePreviewString(item.wavePreview);                    // the wave of this track from the last time, or an invented blurred one
+      setLoadWave(pv ? { values: pv, fake: false } : { values: fakePreview(item.id), fake: true }); }
     openStartedAt.current = Date.now();
     const gen = openGen.current;
     let opened = false;
@@ -648,6 +653,7 @@ export function usePlayer() {
           }
         }
         setSong(data);
+        { const str = makePreviewString(data.peaks); patchItem(id, (it) => (it.wavePreview === str ? it : { ...it, wavePreview: str })); }   // for the next time this track is opened
         if (item) {
           const len = mostCommonBarLength(data);
           const span = bpmSpan(computeSections(data.times, data.posInBar, data.barLength, sNow.duration).map((x) => x.bpm));
@@ -701,6 +707,13 @@ export function usePlayer() {
   const activeItem = playlist.find((p) => p.id === activeId) ?? null;
   const ready = songReady && snap?.state === BC.READY;
   const loading = snap?.state === BC.DECODING || snap?.state === BC.ANALYZING;
+  // as soon as the sound is decoded the real waveform is there (the analysis still runs): it takes the place of the invented one
+  useEffect(() => {
+    if (snap?.state !== BC.ANALYZING || peaksFor.current === openGen.current) return;
+    peaksFor.current = openGen.current;
+    const gen = openGen.current;
+    core.peaks().then((pk) => { if (openGen.current === gen && pk.length) setLoadWave({ values: reducePeaks(pk), fake: false }); }).catch(() => {});
+  }, [snap?.state]);
   const sections: TempoSection[] = useMemo(
     () => (song && snap ? computeSections(song.times, song.posInBar, song.barLength, snap.duration) : []),
     [song, snap?.duration], // eslint-disable-line react-hooks/exhaustive-deps
@@ -1497,6 +1510,7 @@ export function usePlayer() {
     song,
     ready,
     loading,
+    loadWave,
     track,
     playlist,
     activeId,

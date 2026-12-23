@@ -54,6 +54,7 @@ export interface PlaylistItem {
   artist?: string; // set by the user
   title?: string;
   cover?: string; // small picture as a data URL
+  wavePreview?: string; // a small picture of the waveform (utils/wavePreview.ts), shown while the track is being loaded
   lookupTried?: boolean; // the artist, title and cover were looked up from the file name (the search got its answers)
   autoFilled?: { text?: boolean; cover?: boolean }; // what the automatic recognition filled in; the person can cancel it until they edit the track themselves
   suggestion?: { artist?: string; title?: string; cover?: string }; // what the search found when the name in the database was not the file name word for word: NOT applied, offered in the dialog (the "Auto" mark)

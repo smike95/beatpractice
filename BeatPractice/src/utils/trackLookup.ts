@@ -167,12 +167,18 @@ async function tryImage(url: string, signal: AbortSignal): Promise<string> {
 }
 
 /** Release groups of the answers in the order they are worth trying: plain albums and singles first, compilations, live records and the like last. */
-function groupsOf(releases: any[]): { gid: string; rid: string }[] {
+const COLLECTION = /\b(best of|greatest hits?|hits|collection|anthology|compilation|essential|ultimate|gold|platinum|soundtrack|karaoke|tribute|now that|top \d+|various|the very best|legends?|classics?|rarities|b-sides|sessions?|bootleg|box set|singles)\b/i;
+export function groupsOf(releases: any[], artist = ""): { gid: string; rid: string }[] {
+  const artistWords = sig(words(artist));
   const rank = (r: any) => {
     const g = r["release-group"] ?? {};
     const sec: string[] = g["secondary-types"] ?? [];
     const prim = String(g["primary-type"] ?? "");
-    return sec.length * 10 + (prim === "Album" || prim === "Single" || prim === "EP" ? 0 : 3) + (r.status === "Official" ? 0 : 1);
+    // a release that is not of this artist ("Various Artists", a tribute by others) or that is a collection by its name: a picture of something else
+    const relArtist = (r["artist-credit"] ?? []).map((a: any) => a.name ?? a.artist?.name ?? "").join(" ");
+    const strange = artistWords.length && relArtist && !artistWords.some((w) => sig(words(relArtist)).some((v) => sameWord(w, v))) ? 20 : 0;
+    const coll = COLLECTION.test(String(r.title ?? "") + " " + String(g.title ?? "")) ? 12 : 0;
+    return sec.length * 10 + strange + coll + (prim === "Album" || prim === "Single" || prim === "EP" ? 0 : 3) + (r.status === "Official" ? 0 : 1);
   };
   // among the equal ones the EARLIEST release goes first: the first album or single of a song has the cover that belongs to it (later come
   // reissues, box sets and "best of" records with other pictures); no date = last
@@ -191,9 +197,9 @@ function groupsOf(releases: any[]): { gid: string; rid: string }[] {
  * Front covers of the releases (one per release group, the better kinds of release first), as many as `max`, without repeats.
  * `onCover` is called for each new one, so the first can be shown while the others are still coming.
  */
-async function coversOf(releases: any[], signal: AbortSignal, max: number, have: string[], onCover?: (c: string, all: string[]) => void): Promise<void> {
+async function coversOf(releases: any[], signal: AbortSignal, max: number, have: string[], onCover?: (c: string, all: string[]) => void, artist = ""): Promise<void> {
   const urls: string[] = [];
-  for (const g of groupsOf(releases)) {
+  for (const g of groupsOf(releases, artist)) {
     urls.push(`https://coverartarchive.org/release-group/${g.gid}/front-500`);
     if (g.rid) urls.push(`https://coverartarchive.org/release/${g.rid}/front-500`);
   }
@@ -300,7 +306,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     const covers: string[] = [];
     try {
       // the releases of the best answer first, then those of the others (the same song as a single, on an album, on a compilation...)
-      for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover); }
+      for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result
     return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure }, completed };
   } catch { completed = false; /* silent by design */ }

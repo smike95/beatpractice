@@ -161,15 +161,14 @@ export function LoopsPanel(props: Props) {
             style={{ borderColor: sel ? col.solid : undefined, background: sel ? col.fill : undefined }}
             className={`rounded-xl border-2 p-3 space-y-3 cursor-pointer transition-colors duration-150 ${sel ? "" : "border-line"}`}
           >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <span style={{ background: on ? col.solid : undefined, color: on ? col.text : undefined, borderColor: col.solid }}
-                  className={`w-5 h-5 shrink-0 rounded-md border text-xs flex items-center justify-center font-mono ${on ? "" : "bg-control text-ink-2"}`}>{i + 1}</span>
-                <NameEditor value={s.name ?? ""} shown={loopLabel(s, i, lang)} label={L("Змінити назву циклу", "Rename the loop")}
-                  onCommit={(v) => props.onUpdate(i, { start: s.start, end: s.end, ...(v ? { name: v } : {}) })} />
-                <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{barsText(tb - fb + 1, lang)}</span>
-              </div>
-              <div className="flex items-center gap-3 shrink-0" onClick={(e) => e.stopPropagation()}>
+            {/* the first row: the number, the name, the length, and right after them the switch and the trash can */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <span style={{ background: on ? col.solid : undefined, color: on ? col.text : undefined, borderColor: col.solid }}
+                className={`w-5 h-5 shrink-0 rounded-md border text-xs flex items-center justify-center font-mono ${on ? "" : "bg-control text-ink-2"}`}>{i + 1}</span>
+              <NameEditor value={s.name ?? ""} shown={loopLabel(s, i, lang)} label={L("Змінити назву циклу", "Rename the loop")}
+                onCommit={(v) => props.onUpdate(i, { start: s.start, end: s.end, ...(v ? { name: v } : {}) })} />
+              <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{barsText(tb - fb + 1, lang)}</span>
+              <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <span className="text-xs font-semibold text-ink-3"><StableLabel align="text-right" active={on ? 1 : 0} labels={[L("Вимкнено", "Off"), L("Грає", "Playing")]} /></span>
                 <Switch
                   checked={on}
@@ -186,24 +185,33 @@ export function LoopsPanel(props: Props) {
                 </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-xs text-ink-2" onClick={(e) => e.stopPropagation()}>
-              <label className="flex items-center gap-1.5">
-                {L("З такту", "From bar")}
-                <BarInput value={fb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
-                  onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(v, Math.max(v, tb))))} />
-              </label>
-              <label className="flex items-center gap-1.5">
-                {L("по такт", "to bar")}
-                <BarInput value={tb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
-                  onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, v), v)))} />
-              </label>
-              <button className={btn} disabled={!ready || total === 0} onClick={() => props.onUpdate(i, keepName(s, slotFromBars(currentBar, Math.max(currentBar, tb))))}>
-                {L("Початок – з поточного такту", "Start = current bar")}
-              </button>
-              <button className={btn} disabled={!ready || total === 0} onClick={() => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, currentBar), currentBar)))}>
-                {L("Кінець – поточним тактом", "End = current bar")}
-              </button>
-              <span className="text-ink-4">/ {total || "—"}</span>
+            {/* the second row: the two bars, each with its own button under it */}
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-3 text-xs text-ink-2" onClick={(e) => e.stopPropagation()}>
+              <div className="flex flex-col items-start gap-2">
+                <label className="flex items-center gap-1.5">
+                  {L("З такту", "From bar")}
+                  <BarInput value={fb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
+                    onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(v, Math.max(v, tb))))} />
+                </label>
+                <button className={btn} disabled={!ready || total === 0}
+                  title={L("Початок циклу = поточний такт", "The loop starts at the current bar")}
+                  onClick={() => props.onUpdate(i, keepName(s, slotFromBars(currentBar, Math.max(currentBar, tb))))}>
+                  {L("Початок = поточний", "Start = current")}
+                </button>
+              </div>
+              <div className="flex flex-col items-start gap-2">
+                <label className="flex items-center gap-1.5">
+                  {L("по такт", "to bar")}
+                  <BarInput value={tb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
+                    onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, v), v)))} />
+                  <span className="text-ink-4">/ {total || "—"}</span>
+                </label>
+                <button className={btn} disabled={!ready || total === 0}
+                  title={L("Кінець циклу = поточний такт", "The loop ends at the current bar")}
+                  onClick={() => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, currentBar), currentBar)))}>
+                  {L("Кінець = поточний", "End = current")}
+                </button>
+              </div>
             </div>
           </div>
         );

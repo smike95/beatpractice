@@ -68,12 +68,12 @@ export function AnalysisProgress(props: { lang: Lang; progress: number | null; l
   }, [list]);
   const pct = progress === null ? null : Math.max(0, Math.min(100, Math.round(progress * 100)));
   return (
-    <div className="space-y-2" id="analysis-progress">
-      <div className="flex items-center justify-between gap-3 text-xs font-medium">
+    <div className="space-y-1 text-center" id="analysis-progress" role="status" aria-label={label}>
+      <div className="flex items-center justify-center gap-3 text-sm font-medium text-ink">
         <span>{label}</span>
         {pct !== null && <span className="font-mono tabular-nums">{pct}%</span>}
       </div>
-      <p className="min-h-[1.25rem] text-center text-xs text-ink-3" aria-live="off">{list[i]}</p>
+      <p className="min-h-[1.25rem] text-xs text-ink-3" aria-live="off">{list[i]}</p>
     </div>
   );
 }

@@ -283,6 +283,12 @@ fn core_song_data(state: State<AppState>) -> Result<SongData, String> {
     })
 }
 
+/// Waveform peaks only (no beat map): available as soon as the sound is decoded, while the analysis still runs.
+#[tauri::command(async)]
+fn core_peaks(state: State<AppState>) -> Result<Vec<f32>, String> {
+    with_core(&state, |c| c.peaks())
+}
+
 /// Waveform overview of every separated part (for drawing which parts are heard).
 #[tauri::command(async)]
 fn core_stem_peaks(state: State<AppState>) -> Result<Vec<Vec<f32>>, String> {
@@ -691,6 +697,7 @@ pub fn run() {
             core_stems_enable,
             core_set_stem_gain,
             core_song_data,
+            core_peaks,
             core_stem_peaks,
             core_play,
             core_pause,
