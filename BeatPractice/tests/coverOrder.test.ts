@@ -22,9 +22,9 @@ t("a thin answer keeps its order", thin.join(",") === "ga,gb", thin.join(","));
 // the small picture of the wave
 const peaks = Array.from({ length: 30000 }, (_, i) => Math.abs(Math.sin(i / 300)) * 0.8);
 const str = makePreviewString(peaks); const back = decodePreviewString(str);
-t("the preview has 480 values", !!back && back.length === 480, String(back?.length));
-t("the loudest value is the full height", !!back && Math.max(...back) > 0.99);
-t("the preview is a few hundred characters", str.length < 700, String(str.length));
+t("the preview has 2000 values", !!back && back.length === 2000, String(back?.length));
+t("the loudness is that of the finished waveform (not stretched)", !!back && Math.abs(Math.max(...back) - 0.8) < 0.01);
+t("the preview is a few thousand characters", str.length < 2700, String(str.length));
 t("a broken string gives null", decodePreviewString("%%%") === null && decodePreviewString("") === null);
 const f1 = fakePreview("id-1"), f2 = fakePreview("id-1"), f3 = fakePreview("id-2");
 t("the invented wave is the same for the same track and differs between tracks", f1.join() === f2.join() && f1.join() !== f3.join());

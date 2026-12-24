@@ -9,10 +9,12 @@ import { decodePreviewString, fakePreview, makePreviewString, reducePeaks } from
 import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates";
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
 import { bpmSpan } from "../utils/bpm";
+import { summarizeTrack } from "../utils/trackSummary";
 
 // audio files, video files (only the sound of them is used) and BeatPack files
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
+const LOOKUP_RULES = 2;
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
 const MAX_STEMS = 8;
@@ -61,7 +63,10 @@ function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
     if (raw) {
       const j = JSON.parse(raw);
       if (Array.isArray(j.items)) {
-        const items = j.items.map((it0: any) => {
+        const items = j.items.map((raw: any) => {
+          // the rules for file names got better: tracks that are still without a name are searched again, once
+          const it0 = raw.lookupRules === LOOKUP_RULES || raw.lookupDeclined || raw.artist || raw.title ? { ...raw, lookupRules: LOOKUP_RULES }
+            : { ...raw, lookupRules: LOOKUP_RULES, lookupTried: false, lookupMisses: 0 };
           // a track that was marked "searched" but has neither a name nor a cover (a "nothing found" that was believed too early) is searched again,
           // for two more starts at most
           const it = it0.lookupTried && !it0.lookupDeclined && !it0.artist && !it0.title && !it0.cover && !it0.suggestion && (it0.lookupMisses ?? 0) < 2
@@ -173,22 +178,6 @@ function lastLE(arr: number[], t: number): number {
   return ans;
 }
 
-function mostCommonBarLength(data: SongData): number {
-  const counts = new Map<number, number>();
-  for (let i = 0; i < data.posInBar.length; i++) {
-    if (data.posInBar[i] === 1) counts.set(data.barLength[i], (counts.get(data.barLength[i]) ?? 0) + 1);
-  }
-  let best = 4;
-  let bestN = 0;
-  counts.forEach((n, len) => {
-    if (n > bestN) {
-      best = len;
-      bestN = n;
-    }
-  });
-  return best;
-}
-
 /** A track that looks like one already in the playlist, waiting for the user's decision. */
 export interface DupAsk {
   existing: PlaylistItem;
@@ -234,6 +223,7 @@ export function usePlayer() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [song, setSong] = useState<SongData | null>(null);
   const [songReady, setSongReady] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);   // the track on its way, until its data is on the screen
   const stored = useMemo(loadStored, []);
   const [playlist, setPlaylist] = useState<PlaylistItem[]>(stored.items);
   const [activeId, setActiveId] = useState<string | null>(stored.activeId);
@@ -522,9 +512,13 @@ export function usePlayer() {
     freshFrom.current = Number.MAX_SAFE_INTEGER;   // nothing is trusted until the core has accepted the file
     setSong(null);
     setSongReady(false);
-    setLoops([]);
-    setActiveLoop(null);
+    setOpeningId(item.id);
+    // the cards of the loops are there at once (not ready yet), so that the page does not change its height twice
+    setLoops(item.loops ?? []);
+    setActiveLoop(item.activeLoop ?? null);
+    setSelectedLoop(item.activeLoop ?? 0);
     setLoopChoice(null);
+    core.setSpeed(item.speed ?? 1).catch(() => {});   // the original that can be played during the analysis has this track's speed
     { const pv = decodePreviewString(item.wavePreview);                    // the wave of this track from the last time, or an invented blurred one
       setLoadWave(pv ? { values: pv, fake: false } : { values: fakePreview(item.id), fake: true }); }
     openStartedAt.current = Date.now();
@@ -542,6 +536,7 @@ export function usePlayer() {
         if (!(s && (s.state === BC.DECODING || s.state === BC.ANALYZING))) attempt++;
         await sleep(300);
       }
+      if (!opened && openGen.current === gen) setOpeningId(null);
       if (!opened && openGen.current === gen) notify("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.", "error");
     } catch (e) {
       if (openGen.current === gen) notify(String(e), "error");
@@ -608,6 +603,26 @@ export function usePlayer() {
     const timer = setInterval(() => { void tick(); }, 500);
     return () => { stop = true; clearInterval(timer); };
   }, [bgActive, openTrack, notify]);
+
+  // the playlist knows about analysed songs without opening them: their data is read from the cache of the core
+  const infoAsked = useRef(new Set<string>());
+  const bgCount = Object.keys(bgProgress).length;
+  useEffect(() => {
+    if (!init?.loaded) return;
+    let stop = false;
+    void (async () => {
+      for (const it of playlistRef.current) {
+        if (stop) return;
+        if (it.trackInfo.meters || infoAsked.current.has(it.id) || bgJobs.current.has(it.id)) continue;
+        const a = await core.analysisInfo(it.path, it.meterMode ?? 0);
+        infoAsked.current.add(it.id);
+        if (!a.found || !a.times || !a.posInBar || !a.barLength) continue;
+        const sum = summarizeTrack(a.times, a.posInBar, a.barLength, a.duration ?? 0, a.bpm ?? 0);
+        patchItem(it.id, (x) => ({ ...x, trackInfo: { ...x.trackInfo, ...sum, currentBpm: Math.round((a.bpm ?? 0) * (x.speed || 1)) } }));
+      }
+    })();
+    return () => { stop = true; };
+  }, [init?.loaded, playlist.length, bgCount, patchItem]);
 
   // open the remembered track once the core is available
   const autoOpened = useRef(false);
@@ -676,23 +691,11 @@ export function usePlayer() {
         setSong(data);
         { const str = makePreviewString(data.peaks); patchItem(id, (it) => (it.wavePreview === str ? it : { ...it, wavePreview: str })); }   // for the next time this track is opened
         if (item) {
-          const len = mostCommonBarLength(data);
-          const span = bpmSpan(computeSections(data.times, data.posInBar, data.barLength, sNow.duration).map((x) => x.bpm));
-          patchItem(id, (it) => ({
-            ...it,
-            trackInfo: {
-              ...it.trackInfo,
-              duration: sNow.duration,
-              originalBpm: Math.round(sNow.songBpm),
-              originalBpmExact: Math.round(sNow.songBpm * 10) / 10,
-              bpmMin: span?.min,
-              bpmMax: span?.max,
-              currentBpm: Math.round(sNow.songBpm * speed),
-              timeSignature: `${len}/4`,
-            },
-          }));
+          const sum = summarizeTrack(data.times, data.posInBar, data.barLength, sNow.duration, sNow.songBpm);
+          patchItem(id, (it) => ({ ...it, trackInfo: { ...it.trackInfo, ...sum, currentBpm: Math.round(sNow.songBpm * speed) } }));
         }
         setSongReady(true);
+        setOpeningId(null);
         if (item && Date.now() - openStartedAt.current >= 1500) notify(`«${item.title || item.name}» розкодовано і готовий до відтворення.`, "success");
         // the first time a track is opened (the tempo is known now): look up artist, title and cover once; if it fails (no internet...), the pencil tries again
         const first = playlistRef.current.find((p) => p.id === id);
@@ -703,6 +706,7 @@ export function usePlayer() {
           await core.play();
         }
       } catch (e) {
+        setOpeningId(null);
         notify(String(e), "error");
       }
     })();
@@ -714,8 +718,12 @@ export function usePlayer() {
     core.setMetronome(metronomeConfig.enabled, metronomeConfig.volume, metronomeConfig.accentFirstBeat).catch(() => {});
     core.setCountIn(metronomeConfig.countInBars, metronomeConfig.countInOnLoop).catch(() => {});
     core.setQuietBars(metronomeConfig.quietEnabled, metronomeConfig.quietClickBars, metronomeConfig.quietBars + (metronomeConfig.quietContinue ? 100 : 0)).catch(() => {});
+  }, [songReady, metronomeConfig]);
+
+  // the volume of the track does not wait for the song to be ready: the original can be played while it is analysed
+  useEffect(() => {
     core.setSongVolume(isTrackMuted ? 0 : trackVolume).catch(() => {});
-  }, [songReady, metronomeConfig, trackVolume, isTrackMuted]);
+  }, [songReady, snap?.state, trackVolume, isTrackMuted]);
 
   // also at start and when a song is opened (the engine is made anew for every song)
   useEffect(() => { core.setClickSubdivision(clickSub).catch(() => {}); }, [songReady, clickSub]);
@@ -727,7 +735,8 @@ export function usePlayer() {
   // ---- derived values -------------------------------------------------------------------------
   const activeItem = playlist.find((p) => p.id === activeId) ?? null;
   const ready = songReady && snap?.state === BC.READY;
-  const loading = snap?.state === BC.DECODING || snap?.state === BC.ANALYZING;
+  // "loading" lasts until the data of the song is here: the core is ready a moment earlier, and the page must not empty itself in between
+  const loading = snap?.state === BC.DECODING || snap?.state === BC.ANALYZING || (openingId !== null && openingId === activeId && !songReady && snap?.state !== BC.ERROR);
   // as soon as the sound is decoded the real waveform is there (the analysis still runs): it takes the place of the invented one
   useEffect(() => {
     if (snap?.state !== BC.ANALYZING || peaksFor.current === openGen.current) return;
@@ -1408,15 +1417,10 @@ export function usePlayer() {
         const okLoop = await core.setLoop(backLoops[backActive].start, backLoops[backActive].end).catch(() => false);
         if (okLoop) setActiveLoop(backActive);
       }
-      const len = mostCommonBarLength(data);
-      patchItem(activeId, (it) => ({
-        ...it,
-        trackInfo: {
-          ...it.trackInfo,
-          timeSignature: `${len}/4`,
-          ...(fresh ? { originalBpm: Math.round(fresh.songBpm), originalBpmExact: Math.round(fresh.songBpm * 10) / 10, currentBpm: Math.round(fresh.songBpm * it.speed) } : {}),
-        },
-      }));
+      if (fresh) {
+        const sum = summarizeTrack(data.times, data.posInBar, data.barLength, fresh.duration, fresh.songBpm);
+        patchItem(activeId, (it) => ({ ...it, trackInfo: { ...it.trackInfo, ...sum, currentBpm: Math.round(fresh.songBpm * it.speed) } }));
+      }
     },
     [ready, activeId, patchItem],
   );
@@ -1604,6 +1608,9 @@ export function usePlayer() {
     jumpBar,
     selectTrack,
     bgProgress,
+    // the open track is shown in the playlist like the ones in the background
+    analysingId: snap?.state === BC.ANALYZING ? activeId : null,
+    analysingProgress: snap?.progress ?? 0,
     notice,
     dismissNotice,
     removeTrack,

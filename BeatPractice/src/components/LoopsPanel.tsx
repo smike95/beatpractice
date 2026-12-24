@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pencil, Plus, Repeat, Trash2 } from "lucide-react";
 import { LoopSlot, barsText, loopColor, loopLabel } from "../types";
 import { Switch } from "./Switch";
+import { SmoothHeight } from "./ui/SmoothHeight";
 import { SpinField } from "./ui/SpinField";
 import { Segmented } from "./ui/Segmented";
 import { StableLabel } from "./ui/StableLabel";
@@ -41,10 +42,10 @@ function lastLE(arr: number[], t: number): number {
   return ans;
 }
 
-/** Bar number: type it, use the up / down buttons, or double click to take the bar under the playhead. */
-function BarInput(props: { value: number; min: number; max: number; disabled?: boolean; hint: string; onCommit: (v: number) => void; onCurrent: () => void }) {
-  return <SpinField value={props.value} min={props.min} max={props.max} disabled={props.disabled} onChange={props.onCommit}
-    title={props.hint} onDoubleClick={props.onCurrent} label="№" widthClass="w-14" />;
+/** Bar number: type it, use the up / down buttons, or right click to take the bar under the playhead. */
+function BarInput(props: { value: number; min: number; max: number; disabled?: boolean; blank?: boolean; hint: string; onCommit: (v: number) => void; onMenu: (x: number, y: number) => void }) {
+  return <SpinField value={props.value} min={props.min} max={props.max} disabled={props.disabled} blank={props.blank} onChange={props.onCommit}
+    title={props.hint} onContextMenu={props.onMenu} label="№" widthClass="w-14" />;
 }
 
 const MS_KEY = "loopTimeMs";
@@ -109,7 +110,7 @@ export function LoopsPanel(props: Props) {
 
   // the precision of the times over the fields: seconds, or milliseconds (right click on a time)
   const [ms, setMs] = useState(() => localStorage.getItem(MS_KEY) === "1");
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; what: "time" | "start" | "end"; loop?: number } | null>(null);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -119,10 +120,16 @@ export function LoopsPanel(props: Props) {
     window.addEventListener("scroll", close, true);
     return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", key); window.removeEventListener("scroll", close, true); };
   }, [menu]);
+  /** The bar under the playhead becomes the first / the last bar of the loop. */
+  const takeCurrent = (i: number, edge: "start" | "end") => {
+    const s = loops[i]; if (!s) return;
+    const next = edge === "start" ? slotFromBars(currentBar, Math.max(currentBar, toBar(s))) : slotFromBars(Math.min(fromBar(s), currentBar), currentBar);
+    props.onUpdate(i, keepName(s, next));
+  };
   const toggleMs = () => { localStorage.setItem(MS_KEY, ms ? "0" : "1"); setMs(!ms); setMenu(null); };
   const time = (t: number) => (
     <span className="font-mono text-xs tabular-nums text-ink-3 cursor-context-menu select-none"
-      onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}>
+      onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, what: "time" }); }}>
       {timeText(t / (props.speed || 1), ms)}
     </span>
   );
@@ -163,6 +170,7 @@ export function LoopsPanel(props: Props) {
     >
 
       {/* the cards of the loops stand side by side in one row (they wrap onto the next row only when the window is narrow) */}
+      <SmoothHeight>
       <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(min(350px, 100%), 1fr))" }}>
       {loops.map((s, i) => {
         const on = activeLoop === i;
@@ -185,7 +193,7 @@ export function LoopsPanel(props: Props) {
                 className={`w-5 h-5 shrink-0 rounded-md border text-xs flex items-center justify-center font-mono ${on ? "" : "bg-control text-ink-2"}`}>{i + 1}</span>
               <NameEditor value={s.name ?? ""} shown={loopLabel(s, i, lang)} label={L("Змінити назву циклу", "Rename the loop")}
                 onCommit={(v) => props.onUpdate(i, { start: s.start, end: s.end, ...(v ? { name: v } : {}) })} />
-              <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{barsText(tb - fb + 1, lang)}</span>
+              <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{total ? barsText(tb - fb + 1, lang) : ""}</span>
               <div className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <span className="text-xs font-semibold text-ink-3"><StableLabel align="text-right" active={on ? 1 : 0} labels={[L("Вимкнено", "Off"), L("Грає", "Playing")]} /></span>
                 <Switch
@@ -195,6 +203,7 @@ export function LoopsPanel(props: Props) {
                   label={on ? L("Вимкнути цикл", "Turn the loop off") : L("Увімкнути цикл", "Turn the loop on")}
                 />
                 <button
+                  disabled={!ready}
                   className="p-2.5 sm:p-1.5 rounded-lg text-ink-3 hover:text-rose-400 hover:bg-control cursor-pointer transition-colors duration-150"
                   title={L("Видалити цикл", "Delete loop")} aria-label={L("Видалити цикл", "Delete loop")}
                   onClick={() => props.onRemove(i)}
@@ -208,18 +217,18 @@ export function LoopsPanel(props: Props) {
               <div className="justify-self-center grid grid-cols-[auto_auto] items-center justify-items-center gap-x-1.5 gap-y-1">
                 <span className="col-start-2">{time(s.start)}</span>
                 <span>{L("З такту", "From bar")}</span>
-                <BarInput value={fb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
-                  hint={L("Подвійний клік — встановити поточний такт", "Double click to set the current bar")}
+                <BarInput value={fb} blank={total === 0} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
+                  hint={L("Правий клік — встановити поточний такт", "Right click to set the current bar")}
                   onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(v, Math.max(v, tb))))}
-                  onCurrent={() => props.onUpdate(i, keepName(s, slotFromBars(currentBar, Math.max(currentBar, tb))))} />
+                  onMenu={(x, y) => setMenu({ x, y, what: "start", loop: i })} />
               </div>
               <div className="justify-self-center grid grid-cols-[auto_auto] items-center justify-items-center gap-x-1.5 gap-y-1">
                 <span className="col-start-2">{time(s.end)}</span>
                 <span>{L("по такт", "to bar")}</span>
-                <BarInput value={tb} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
-                  hint={L("Подвійний клік — встановити поточний такт", "Double click to set the current bar")}
+                <BarInput value={tb} blank={total === 0} min={1} max={Math.max(1, total)} disabled={!ready || total === 0}
+                  hint={L("Правий клік — встановити поточний такт", "Right click to set the current bar")}
                   onCommit={(v) => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, v), v)))}
-                  onCurrent={() => props.onUpdate(i, keepName(s, slotFromBars(Math.min(fb, currentBar), currentBar)))} />
+                  onMenu={(x, y) => setMenu({ x, y, what: "end", loop: i })} />
               </div>
             </div>
           </div>
@@ -235,10 +244,16 @@ export function LoopsPanel(props: Props) {
         </div>
       )}
       </div>
+      </SmoothHeight>
       {menu && (
-        <div role="menu" style={{ left: menu.x, top: menu.y }} className="fixed z-50 rounded-xl border border-line bg-surface py-1 text-sm shadow-lg">
-          <button type="button" role="menuitem" onClick={toggleMs} className="block w-full px-3 py-2 text-left text-ink hover:bg-control cursor-pointer">
-            {ms ? L("Точність — секунди", "Precision: seconds") : L("Точність — мілісекунди", "Precision: milliseconds")}
+        <div role="menu" style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 390)), top: menu.y }} className="fixed z-50 rounded-xl border border-line bg-surface py-1 text-sm shadow-lg">
+          <button type="button" role="menuitem" className="block w-full px-3 py-2 text-left text-ink hover:bg-control cursor-pointer"
+            onClick={() => { if (menu.what === "time") toggleMs(); else { takeCurrent(menu.loop ?? 0, menu.what); setMenu(null); } }}>
+            {menu.what === "time"
+              ? (ms ? L("Точність — секунди", "Precision: seconds") : L("Точність — мілісекунди", "Precision: milliseconds"))
+              : menu.what === "start"
+                ? L("Встановити поточний такт як ПОЧАТОК циклу", "Set the current bar as the START of the loop")
+                : L("Встановити поточний такт як КІНЕЦЬ циклу", "Set the current bar as the END of the loop")}
           </button>
         </div>
       )}

@@ -17,9 +17,10 @@ export function SpinField(props: {
   disabled?: boolean;
   widthClass?: string;    // width of the text part
   title?: string;         // hint over the text part
-  onDoubleClick?: () => void;
+  onContextMenu?: (x: number, y: number) => void;   // right click (long press on a phone) on the text part
+  blank?: boolean;        // the value is not known yet: a dash
 }) {
-  const { value, min, max, step = 1, decimals = 0, onChange, label, id, disabled, widthClass = "w-14", title, onDoubleClick } = props;
+  const { value, min, max, step = 1, decimals = 0, onChange, label, id, disabled, widthClass = "w-14", title, onContextMenu, blank } = props;
   const [draft, setDraft] = useState<string | null>(null);
   const clamp = (v: number) => Math.min(max, Math.max(min, v));
   const round = (v: number) => Number(v.toFixed(decimals));
@@ -40,9 +41,9 @@ export function SpinField(props: {
         inputMode={decimals > 0 ? "decimal" : "numeric"}
         disabled={disabled}
         aria-label={label}
-        value={draft ?? value.toFixed(decimals)}
+        value={blank ? "—" : draft ?? value.toFixed(decimals)}
         title={title}
-        onDoubleClick={onDoubleClick && (() => { setDraft(null); onDoubleClick(); })}
+        onContextMenu={onContextMenu && ((e) => { e.preventDefault(); if (!disabled) { setDraft(null); onContextMenu(e.clientX, e.clientY); } })}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => setDraft(e.target.value.replace(decimals > 0 ? /[^0-9.,]/g : /[^0-9]/g, "").slice(0, 6))}
         onBlur={commit}

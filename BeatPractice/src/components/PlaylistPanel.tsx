@@ -68,6 +68,9 @@ const formatTotalDuration = (seconds: number): string => {
   return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
 };
 
+/** The place of a waiting track in the queue of analyses (the entries are kept in the order they were added). */
+const queuePlace = (bg: Record<string, number>, id: string) => Object.keys(bg).filter((k) => bg[k] < 0).indexOf(id) + 1;
+
 export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   playlist,
   activeTrackId,
@@ -432,18 +435,25 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                       {displayName(item)}
                     </p>
                     <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
-                      {bgProgress && item.id in bgProgress && (
-                        <span className="font-semibold text-accent-text" title={lang === 'en' ? 'Being analysed in the background' : 'Аналізується у фоні'}>
-                          {(bgProgress[item.id] ?? 0) < 0 ? (lang === 'en' ? 'queued' : 'у черзі') : `${lang === 'en' ? 'analysing' : 'аналіз'} ${Math.round((bgProgress[item.id] ?? 0) * 100)}%`}
+                      {bgProgress && item.id in bgProgress ? (
+                        <span className="font-semibold text-accent-text">
+                          {(bgProgress[item.id] ?? 0) < 0
+                            ? (lang === 'en' ? `No. ${queuePlace(bgProgress, item.id)} in the queue` : `№${queuePlace(bgProgress, item.id)} в черзі`)
+                            : `${lang === 'en' ? 'Analysis' : 'Аналіз'}: ${Math.round((bgProgress[item.id] ?? 0) * 100)}%`}
                         </span>
+                      ) : item.trackInfo.originalBpm > 0 ? (
+                        <>
+                          <span>{formatDuration(item.trackInfo.duration)}</span>
+                          <span>•</span>
+                          <span className={`font-semibold ${isActive ? 'font-bold text-ink-2' : 'text-ink-3'}`}>
+                            {formatBpmRange(item.trackInfo.bpmMin, item.trackInfo.bpmMax, item.trackInfo.originalBpmExact ?? item.trackInfo.originalBpm)}
+                          </span>
+                          <span>•</span>
+                          <span className="truncate">{item.trackInfo.meters && item.trackInfo.meters.length > 1 ? item.trackInfo.meters.join(', ') : item.trackInfo.timeSignature}</span>
+                        </>
+                      ) : (
+                        <span aria-hidden="true">&nbsp;</span>
                       )}
-                      <span>{formatDuration(item.trackInfo.duration)}</span>
-                      <span>•</span>
-                      <span className={`font-semibold ${isActive ? 'font-bold text-ink-2' : 'text-ink-3'}`}>
-                        {formatBpmRange(item.trackInfo.bpmMin, item.trackInfo.bpmMax, item.trackInfo.originalBpmExact ?? item.trackInfo.originalBpm)}
-                      </span>
-                      <span>•</span>
-                      <span>{item.trackInfo.timeSignature}</span>
                     </div>
                     {hasTags && (item.tags ?? []).some((id) => tagName(id)) && (
                       <div className="mt-1 flex flex-wrap gap-1">

@@ -62,6 +62,9 @@ public:
     // Returns 1 when nothing has to be done (cached, or a .beatpack), 0 when queued / running, -1 when not supported
     // (no analysis in this build, or low-memory mode). Afterwards openFile() of that song takes about a second.
     int bgAnalyzeStart(const std::string& path);
+    // The beat map of a song that is already analysed, read from the cache by its path (the song is not opened):
+    // {"found":true,"duration":s,"bpm":x,"times":[],"posInBar":[],"barLength":[]} or {"found":false}.
+    std::string analysisInfoJson(const std::string& path, int meterMode) const;
     // 0 unknown, 1 queued, 2 running (progress 0..1), 3 done, 4 failed (err = the reason). progress / err may be null.
     int bgAnalyzeStatus(const std::string& path, float* progress, std::string* err) const;
     void unload();                               // drop the current song (stops sound); ignored while a file is being processed

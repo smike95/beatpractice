@@ -373,6 +373,11 @@ struct PackOptionsIn {
     loops: String,
     include_mix: bool,
 }
+/// JSON text: the beat map of an analysed song by its path (for the playlist, the song is not opened).
+#[tauri::command(async)]
+fn core_analysis_info(state: State<AppState>, path: String, mode: i32) -> Result<String, String> {
+    with_core(&state, |c| c.analysis_info(&path, mode))
+}
 /// JSON text about the opened pack (the UI parses it).
 #[tauri::command]
 fn core_pack_info(state: State<AppState>) -> Result<String, String> {
@@ -674,6 +679,7 @@ pub fn run() {
             core_bg_start,
             core_abort_open,
             core_bg_status,
+            core_analysis_info,
             core_unload,
             core_snapshot,
             core_caps,

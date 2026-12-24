@@ -377,7 +377,7 @@ export default function App() {
   // while loading: the status stands where the sections will be; the position of the original (playable during the analysis) where the minimap will be
   const previewable = snap?.state === BC.ANALYZING && snap.duration > 0;
   const loadingStatus = isLoadingAudio ? (
-    <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : t('processingAudio')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
+    <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : (lang === 'en' ? 'Preparing the track…' : 'Готую трек…')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
   ) : null;
   const previewSeek = previewable && snap ? (
     <Slider
@@ -414,7 +414,7 @@ export default function App() {
             playlist={playlist.map((it) => ({ ...it, trackInfo: { ...it.trackInfo, duration: it.trackInfo.duration / (it.speed > 0 ? it.speed : 1) } }))}
             activeTrackId={activeTrackId}
             isPlaying={isPlaying}
-            bgProgress={player.bgProgress}
+            bgProgress={player.analysingId ? { ...player.bgProgress, [player.analysingId]: player.analysingProgress } : player.bgProgress}
             onSelectTrack={handleSelectTrackFromPlaylist}
             onRemoveTrack={handleRemoveTrackFromPlaylist}
             onOpenAddFiles={openFilesDialog}
@@ -651,7 +651,7 @@ export default function App() {
                 loadingStatus={loadingStatus}
                 previewSeek={previewSeek}
                 loadProgress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
-                duration={previewable && snap ? snap.duration : track.duration}
+                duration={isLoadingAudio ? (track.duration || snap?.duration || 0) : track.duration}
                 position={currentTime}
                 playing={isPlaying}
                 barTimes={player.barTimes}

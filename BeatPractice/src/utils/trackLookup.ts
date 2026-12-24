@@ -21,7 +21,7 @@ export const saveLookupEnabled = (v: boolean): void => { try { localStorage.setI
 
 // ---------- step 1: the rules ----------
 const JUNK = /(?<![\p{L}\p{N}])(official|video|music video|audio|lyrics?|lyric video|clip|hd|hq|4k|1080p|720p|remaster(ed)?( \d{4})?|mp3|flac|wav|m4a|\d{2,3}\s?kbps|kbps|free download|download|full album|visualizer|караоке|текст|скачати|слухати онлайн|без реклами)(?![\p{L}\p{N}])/iu;
-const SITE = /(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+\.(?:com|net|org|ru|ua|me|fm|to|cc|info|biz|su)\b/gi;
+const SITE = /(?:https?:\/\/)?(?:www\.)?[a-z0-9-]+\.(?:com|net|org|ru|ua|me|fm|to|cc|info|biz|su|im|pm|ws|la|io|mobi|online|club|top|xyz)\b/gi;
 
 export function cleanPiece(s: string): string {
   return s
@@ -39,7 +39,8 @@ export function cleanWhole(fileName: string): string {
 }
 
 export function parseFileName(fileName: string): Candidate[] {
-  let s = fileName.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  // "Artist-Song-site.tld": the site after the last hyphen goes first (it must neither take the word before it with it, nor be read as an extension)
+  let s = fileName.replace(/[-–—](?:www\.)?[a-z0-9]+\.(?:com|net|org|ru|ua|me|fm|to|cc|biz|su|im|pm|ws)(?=$|\.(?:mp3|flac|wav|ogg|mp4|m4v|mov)$)/i, "").replace(/\.(?:mp3|flac|wav|ogg|mp4|m4v|mov|beatpack)$/i, "");
   s = s.replace(/_/g, " ").replace(SITE, " ").replace(/[\(\[\{]\s*[\)\]\}]/g, " ");
   // a bracket that holds only a web address of any ending: "(meloua.com)", "[mp3.pm]"
   s = s.replace(/[\(\[\{]\s*(?:https?:\/\/)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\s*[\)\]\}]/gi, " ");
@@ -74,7 +75,18 @@ export function parseFileName(fileName: string): Candidate[] {
     } else if (!/\s/.test(s) && hy.length >= 3) {
       // "twenty-one-pilots-heathens": the artist is the first one, two, three or four words (the search decides which)
       for (let k = 1; k <= Math.min(4, hy.length - 1); k++) out.push({ artist: hy.slice(0, k).join(" "), title: hy.slice(k).join(" "), weak: true });
-    } else out.push({ artist: "", title: s });
+    } else if (/_/.test(fileName) && !/\s/.test(fileName.trim()) && hy.length >= 2) {
+      // "Artist_Name-Song_Title" (underscores for spaces): the hyphen is the separator
+      const artist = hy[0], title = hy.slice(1).join(" ");
+      out.push({ artist, title }, { artist: title, title: artist, weak: true });
+    } else {
+      out.push({ artist: "", title: s });
+      // "Artist_Name_Song_Title" with no separator at all: the artist is one, two or three first words (the search decides)
+      const ws = s.split(" ");
+      if (/_/.test(fileName) && !/\s/.test(fileName.trim()) && ws.length >= 3) {
+        for (const k of [2, 1, 3]) if (k < ws.length) out.push({ artist: ws.slice(0, k).join(" "), title: ws.slice(k).join(" "), ...(k === 2 ? {} : { weak: true }) });
+      }
+    }
   }
   return out;
 }

@@ -1,7 +1,8 @@
 import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WaveFill } from "./WaveFill";
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Pencil, Trash2 } from "lucide-react";
+import { SmoothHeight } from "./ui/SmoothHeight";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Pencil, Power, Trash2 } from "lucide-react";
 import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
 import { useAccentRgb } from "../utils/accent";
@@ -747,6 +748,7 @@ export function Waveform(props: Props) {
       {/* sections */}
       {/* one block of one height: the status while loading, then the sections (also a single one) */}
       {(loading || sections.length > 0) && (
+        <SmoothHeight>
         <div id="sections-block" className="flex min-h-[50px] items-center gap-2 flex-wrap rounded-xl bg-canvas/60 border border-line px-3 py-2">
           {!song && loading ? loadingStatus : (<>
           <span className="text-xs font-semibold text-ink-3">{L("Секції:", "Sections:")}</span>
@@ -770,6 +772,7 @@ export function Waveform(props: Props) {
           })}
           </>)}
         </div>
+        </SmoothHeight>
       )}
 
       {/* minimap */}
@@ -807,6 +810,10 @@ export function Waveform(props: Props) {
         {menu && loops[menu.i] && (
           <div ref={menuRef} role="menu" style={{ left: menu.x, top: menu.y }}
             className="absolute z-30 w-[170px] rounded-xl border border-line bg-surface py-1 text-sm shadow-lg">
+            <button type="button" role="menuitem" onClick={() => { const i = menu.i; setMenu(null); onActivateLoop?.(activeLoop === i ? null : i); }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink hover:bg-control cursor-pointer">
+              <Power className="w-4 h-4" /> {activeLoop === menu.i ? L("Вимкнути", "Turn off") : L("Увімкнути", "Turn on")}
+            </button>
             <button type="button" role="menuitem" onClick={() => startRename(menu.i)}
               className="w-full flex items-center gap-2 px-3 py-2 text-left text-ink hover:bg-control cursor-pointer">
               <Pencil className="w-4 h-4" /> {L("Перейменувати", "Rename")}

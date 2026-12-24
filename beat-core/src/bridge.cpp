@@ -71,6 +71,7 @@ struct Bridge::Impl {
             r.speedRatio = o.value("speedRatio", 0.0); r.accent = o.value("accent", -1); r.quiet = o.value("quiet", -1); r.clickIntoStem = o.value("clickIntoStem", -1);
             return p.exportStart(r);
         }
+        if (cmd == "core_analysis_info") return p.analysisInfoJson(a.value("path", ""), (int)num("mode", 0));
         if (cmd == "core_pack_info") return p.packInfoJson();           // a JSON text inside the result, as in the desktop app
         if (cmd == "core_pack_save") {
             const json o = a.contains("options") ? a["options"] : json::object();

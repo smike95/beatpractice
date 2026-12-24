@@ -39,6 +39,8 @@ export interface StemsInfo {
 /** Background analysis of another song: state 0 unknown, 1 queued, 2 running, 3 done, 4 failed. */
 export interface BgStatus { state: number; progress: number; error: string }
 
+export interface AnalysisInfo { found: boolean; duration?: number; bpm?: number; times?: number[]; posInBar?: number[]; barLength?: number[] }
+
 export interface Caps {
   clickSounds: number; // 0 = the loaded core is too old to offer metronome sounds
   countInBeats: boolean;
@@ -155,6 +157,9 @@ export const core = {
   setMeterMode: (mode: number) => invoke<boolean>("core_set_meter_mode", { mode }),
   setClickSound: (id: number) => invoke<void>("core_set_click_sound", { id }),
   setClickSubdivision: (mode: number) => invoke<void>("core_set_click_subdivision", { mode }),
+  analysisInfo: async (path: string, mode: number): Promise<AnalysisInfo> => {
+    try { return JSON.parse(await invoke<string>("core_analysis_info", { path, mode })) as AnalysisInfo; } catch { return { found: false }; }
+  },
   songData: () => invoke<SongData>("core_song_data"),
   /** the waveform only: usable as soon as the sound is decoded, while the analysis still runs */
   peaks: () => invoke<number[]>("core_peaks"),

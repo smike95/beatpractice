@@ -132,6 +132,7 @@ pub struct Core {
     stem_peak_count: Option<unsafe extern "C" fn(P) -> c_int>,
     get_stem_peaks: Option<unsafe extern "C" fn(P, c_int, *mut c_float, c_int) -> c_int>,
     pack_info: Option<unsafe extern "C" fn(P) -> *const c_char>,
+    analysis_info: Option<unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char>,
     pack_save: Option<unsafe extern "C" fn(P, *const PackOpts) -> c_int>,
     set_quiet_bars: Option<unsafe extern "C" fn(P, c_int, c_int, c_int)>,
     loop_wraps: Option<unsafe extern "C" fn(P) -> std::ffi::c_long>,
@@ -296,6 +297,7 @@ impl Core {
                 stem_peak_count: opt_sym!(lib, "bc_stem_peak_count", unsafe extern "C" fn(P) -> c_int),
                 get_stem_peaks: opt_sym!(lib, "bc_get_stem_peaks", unsafe extern "C" fn(P, c_int, *mut c_float, c_int) -> c_int),
                 pack_info: opt_sym!(lib, "bc_pack_info", unsafe extern "C" fn(P) -> *const c_char),
+                analysis_info: opt_sym!(lib, "bc_analysis_info", unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char),
                 pack_save: opt_sym!(lib, "bc_pack_save", unsafe extern "C" fn(P, *const PackOpts) -> c_int),
                 set_quiet_bars: opt_sym!(lib, "bc_set_quiet_bars", unsafe extern "C" fn(P, c_int, c_int, c_int)),
                 loop_wraps: opt_sym!(lib, "bc_loop_wraps", unsafe extern "C" fn(P) -> std::ffi::c_long),
@@ -434,6 +436,14 @@ impl Core {
     /// Position in the bar of the last click of that metronome, -1 when it is off.
     pub fn click_beat(&self) -> i32 { self.click_beat.map(|f| unsafe { f(self.p) }).unwrap_or(-1) }
     pub fn has_packs(&self) -> bool { self.pack_info.is_some() && self.pack_save.is_some() }
+    /// JSON with the beat map of an analysed song, read from the cache ({"found":false} if there is none or the core is old).
+    pub fn analysis_info(&self, path: &str, mode: i32) -> String {
+        let none = || "{\"found\":false}".to_string();
+        match (self.analysis_info, CString::new(path)) {
+            (Some(f), Ok(c)) => unsafe { let s = f(self.p, c.as_ptr(), mode); if s.is_null() { none() } else { CStr::from_ptr(s).to_string_lossy().into_owned() } },
+            _ => none(),
+        }
+    }
     /// JSON about the opened pack ({"isPack":false} for an ordinary song).
     pub fn pack_info(&self) -> String {
         match self.pack_info {

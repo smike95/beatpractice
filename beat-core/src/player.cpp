@@ -709,6 +709,26 @@ int Player::bgAnalyzeStatus(const std::string& path, float* progress, std::strin
     if (err) *err = it->second.err;
     return it->second.state;
 }
+std::string Player::analysisInfoJson(const std::string& path, int mode) const {
+    nlohmann::json j; j["found"] = false;
+#ifdef BEATCORE_WITH_ANALYSIS
+    auto& m = *impl_;
+    if (path.empty() || Impl::isPackPath(path)) return j.dump();
+    try {
+        const Impl::CacheNames n = m.cacheNamesFor(path); m.migrateLegacyCache(n);
+        Activations a;
+        if (!a.load(n.act)) return j.dump();
+        const int preset = std::max(0, std::min(2, mode % 10)) + (mode >= 10 ? 10 : 0);
+        const BeatMap bm = decodeBeatMap(a, AnalyzerConfig::forMeterMode(preset));
+        if (bm.beats.size() < 8) return j.dump();
+        j["found"] = true; j["duration"] = bm.durationSec > 0 ? bm.durationSec : a.durationSec; j["bpm"] = bm.bpm;
+        j["times"] = bm.beats; j["posInBar"] = bm.posInBar; j["barLength"] = bm.barLength;
+    } catch (const std::exception&) { j = {{"found", false}}; }
+#else
+    (void)path; (void)mode;
+#endif
+    return j.dump();
+}
 void Player::unload() {
     auto& m = *impl_; int s = m.state.load();
     if (s == (int)PlayerState::Decoding || s == (int)PlayerState::Analyzing) return;
