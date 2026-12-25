@@ -375,18 +375,18 @@ struct Player::Impl {
             bgSet(path, 2, 0.f);
             BeatAnalyzer analyzer(melP, netP);
             act = analyzer.computeActivations(mono.data(), mono.size(), [this, &path](float p) {
-                if (bgStop.load()) throw BgStopped();
+                if (bgStop.load() || bgCancelled(path)) throw BgStopped();
                 if (fgWaiting.load() > 0) throw BgYield();
                 bgSet(path, 2, p);
-            }, [this] { return bgStop.load() || fgWaiting.load() > 0; });
+            }, [this, &path] { return bgStop.load() || fgWaiting.load() > 0 || bgCancelled(path); });
             bcpath::makeDir(cacheDir);
             const std::string tmp = n.act + ".tmp";
             if (act.save(tmp) && StemSet::commit(tmp, n.act)) bgSet(path, 3, 1.f);
             else bgSet(path, 4, 0.f, "Cannot write the analysis to the cache folder.");
         } catch (const BgStopped&) {
         } catch (const BgYield&) {                                    // put back at the front of the queue: it starts again when the foreground is done
-            { std::lock_guard<std::mutex> l(bgMu); BgEntry& b = bgMap[path]; b.state = 1; b.prog = 0.f; b.err.clear(); bgQueue.push_front(path); }
-        } catch (const std::exception& ex) { bgSet(path, 4, 0.f, std::string("Analysis failed: ") + ex.what()); }
+            { std::lock_guard<std::mutex> l(bgMu); if (!bgMap.count(path)) return; BgEntry& b = bgMap[path]; b.state = 1; b.prog = 0.f; b.err.clear(); bgQueue.push_front(path); }
+        } catch (const std::exception& ex) { if (!bgCancelled(path)) bgSet(path, 4, 0.f, std::string("Analysis failed: ") + ex.what()); }
 #else
         bgSet(path, 4, 0.f, "This version of the program has no analysis.");
 #endif
@@ -706,7 +706,7 @@ void Player::bgAnalyzeCancel(const std::string& path) {
     auto& m = *impl_;
     std::lock_guard<std::mutex> l(m.bgMu);
     auto it = m.bgMap.find(path);
-    if (it == m.bgMap.end() || it->second.state != 1) return;
+    if (it == m.bgMap.end() || (it->second.state != 1 && it->second.state != 2)) return;
     m.bgMap.erase(it);                                      // the worker drops a song that has no entry
     m.bgQueue.erase(std::remove(m.bgQueue.begin(), m.bgQueue.end(), path), m.bgQueue.end());
 }

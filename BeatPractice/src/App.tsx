@@ -34,11 +34,12 @@ import { LibraryExportDialog } from './components/LibraryExportDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ExportChooserDialog } from './components/ExportChooserDialog';
 import { AnalysisProgress } from './components/AnalysisProgress';
-import { formatBpmRange } from './utils/bpm';
 import { BatchAudioExportDialog } from './components/BatchAudioExportDialog';
 import { DuplicateDialog } from './components/DuplicateDialog';
 import { MAX_LOOPS } from './player/usePlayer';
-import { Modal } from './components/ui/Modal';
+import { Modal, ModalHeader } from './components/ui/Modal';
+import { btn as uiBtn } from './components/ui/styles';
+import { formatBpmRange } from './utils/bpm';
 import { accentFor, applyAccent, loadAccent, saveAccent, type AccentChoice } from './utils/accent';
 import { btn } from './components/ui/styles';
 import { Info, ListEnd, Package, Pause, Pencil, Play, Repeat, Repeat1, Settings, SkipBack, SkipForward, Upload, Wrench } from 'lucide-react';
@@ -269,12 +270,13 @@ export default function App() {
   // Language state
   const [lang, setLang] = useState<Language>(() => {
     try {
-      setMessageLang(lang);
   const saved = localStorage.getItem('beatpractice_lang');
       if (saved === 'uk' || saved === 'en') return saved;
     } catch {}
     return 'uk';
   });
+  setMessageLang(lang);
+  const [stopAsk, setStopAsk] = useState<string | null>(null);   // the track whose running analysis is about to be stopped
 
   const handleSetLang = (newLang: Language) => {
     setLang(newLang);
@@ -393,6 +395,9 @@ export default function App() {
     />
   ) : null;
 
+  // the question goes away by itself if the analysis has ended meanwhile
+  const stopRunning = !!stopAsk && (stopAsk === player.analysingId || (player.bgProgress[stopAsk] ?? -1) >= 0);
+
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans selection:bg-control-hover selection:text-ink">
       {isWindows && <div className="fixed top-0 right-0 z-[110]"><WindowControls lang={lang} /></div>}
@@ -416,7 +421,7 @@ export default function App() {
             playlist={playlist.map((it) => ({ ...it, trackInfo: { ...it.trackInfo, duration: it.trackInfo.duration / (it.speed > 0 ? it.speed : 1) } }))}
             activeTrackId={activeTrackId}
             isPlaying={isPlaying}
-            onCancelAnalysis={player.cancelAnalysis}
+            onCancelAnalysis={(id, running) => (running ? setStopAsk(id) : player.cancelAnalysis(id))}
             bgProgress={player.analysingId ? { ...player.bgProgress, [player.analysingId]: player.analysingProgress } : player.bgProgress}
             onSelectTrack={handleSelectTrackFromPlaylist}
             onRemoveTrack={handleRemoveTrackFromPlaylist}
@@ -775,9 +780,27 @@ export default function App() {
         lang={lang}
         actionLabel={lang === 'en' ? 'Open' : 'Відкрити'}
         openTrackId={activeTrackId}
+        trackInfo={(id) => {
+          const it = player.playlist.find((p) => p.id === id);
+          if (!it) return {};
+          const i = it.trackInfo;
+          return { cover: it.cover, detail: i.originalBpm > 0 ? `${formatBpmRange(i.bpmMin, i.bpmMax, i.originalBpmExact ?? i.originalBpm)} • ${i.meters && i.meters.length > 1 ? i.meters.join(', ') : i.timeSignature}` : undefined };
+        }}
         onAction={(n) => { const it = player.playlist.find((p) => p.id === n.trackId); if (it) player.selectTrack(it, true); }}
         onClose={player.dismissNotice}
       />
+      {stopAsk && stopRunning && (
+        <Modal id="stop-analysis-dialog" width="md" onClose={() => setStopAsk(null)} layer="z-[100]">
+          <ModalHeader title={lang === 'en' ? 'Stop the analysis?' : 'Скасувати аналіз?'} onClose={() => setStopAsk(null)} closeLabel={lang === 'en' ? 'Close' : 'Закрити'} />
+          <p className="text-sm text-ink-2">
+            {lang === 'en' ? 'The progress of this track will be lost. The track stays in the playlist.' : 'Прогрес аналізу цього треку буде втрачено. Сам трек залишиться в плейлісті.'}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={uiBtn.secondary} onClick={() => setStopAsk(null)}>{lang === 'en' ? 'Continue the analysis' : 'Продовжити аналіз'}</button>
+            <button type="button" id="btn-stop-analysis" className={uiBtn.danger} onClick={() => { player.cancelAnalysis(stopAsk); setStopAsk(null); }}>{lang === 'en' ? 'Stop' : 'Скасувати аналіз'}</button>
+          </div>
+        </Modal>
+      )}
       {aboutOpen && <AboutDialog lang={lang} onClose={() => setAboutOpen(false)} />}
       {tempoMapOpen && track && (
         <TempoMapDialog

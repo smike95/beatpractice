@@ -16,7 +16,7 @@ import { addedFromPack, errorText, msg } from "../utils/messages";
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
 const LOOKUP_RULES = 4;
-const MAX_NOTICES = 3;
+const MAX_NOTICES = 10;
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
 const MAX_STEMS = 8;
@@ -541,7 +541,7 @@ export function usePlayer() {
         await sleep(300);
       }
       if (!opened && openGen.current === gen) setOpeningId(null);
-      if (!opened && openGen.current === gen) notify(msg("openFailed"), "error", undefined, displayName(item));
+      if (!opened && openGen.current === gen) notify(msg("openFailed"), "error", item.id, displayName(item));
     } catch (e) {
       if (openGen.current === gen) notify(errorText(e), "error");
     } finally {
@@ -582,14 +582,23 @@ export function usePlayer() {
     return true;
   }, []);
 
-  /** Takes a waiting track out of the queue of analyses. */
+  /** Stops the analysis of a track: a waiting or a running one in the background, or the one of the open track. */
   const cancelAnalysis = useCallback((id: string) => {
     const path = bgJobs.current.get(id);
-    if (path === undefined) return;
+    if (path === undefined) {
+      // the open track itself: leave the opening; the track stays in the playlist, a click on it starts again
+      if (id !== requestedId.current || snapRef.current?.state !== BC.ANALYZING) return;
+      openGen.current++;
+      opening.current = false;
+      requestedId.current = null;
+      setOpeningId(null);
+      void core.abortOpen().then(() => core.unload()).catch((e) => notify(errorText(e), "error"));
+      return;
+    }
     bgJobs.current.delete(id);
     setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; });
     core.bgCancel(path).catch(() => {});
-  }, []);
+  }, [notify]);
 
   const bgActive = Object.keys(bgProgress).length > 0;
   useEffect(() => {
@@ -603,7 +612,7 @@ export function usePlayer() {
         const finish = () => { bgJobs.current.delete(id); infoAsked.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
         if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
         if (st.state === 4) { finish(); const why = errorText(st.error, "analysis");
-          notify(`${msg("analyseFailed")}. ${why}`, "error", undefined, displayName(item));  continue; }
+          notify(`${msg("analyseFailed")}. ${why}`, "error", id, displayName(item));  continue; }
         if (st.state === 3) {
           finish();
           // never switch tracks by itself: the person may be listening to (or about to play) another one
@@ -658,7 +667,7 @@ export function usePlayer() {
     errorShownFor.current = openGen.current;
     setOpeningId(null);
     const item = playlistRef.current.find((p) => p.id === requestedId.current);
-    notify(errorText(snap.error, "openFailed"), "error", undefined, item ? displayName(item) : undefined);
+    notify(errorText(snap.error, "openFailed"), "error", item?.id, item ? displayName(item) : undefined);
   }, [snap, notify]);
 
   // when the core reports READY for the requested track: fetch data, apply the track's settings

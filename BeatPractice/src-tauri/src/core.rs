@@ -438,7 +438,7 @@ impl Core {
     /// Position in the bar of the last click of that metronome, -1 when it is off.
     pub fn click_beat(&self) -> i32 { self.click_beat.map(|f| unsafe { f(self.p) }).unwrap_or(-1) }
     pub fn has_packs(&self) -> bool { self.pack_info.is_some() && self.pack_save.is_some() }
-    /// Takes a waiting song out of the background queue (nothing happens with an old core).
+    /// Removes a song from the background analyses, waiting or running (nothing happens with an old core).
     pub fn bg_cancel(&self, path: &str) {
         if let (Some(f), Ok(c)) = (self.bg_cancel, CString::new(path)) { unsafe { f(self.p, c.as_ptr()) } }
     }
