@@ -14,38 +14,46 @@ const FRAME: Record<NoticeKind, string> = {
 };
 const HIDE_MS = 8000;   // the same for every kind
 
+type ToastProps = { lang: "uk" | "en"; actionLabel?: string; onAction?: (n: Notice) => void; openTrackId?: string | null; onClose: (id: number) => void };
+
 /**
- * A short message in the bottom right corner: it does not move anything on the page and goes away by itself
- * (it stays while the pointer is over it). With `actionLabel` it also offers one action (e.g. "Open").
+ * Short messages in the bottom right corner, one under another (the newest at the bottom): they do not move anything on the page
+ * and each goes away by itself (it stays while the pointer is over it). With `actionLabel` a message about a track offers one action ("Open").
  */
-export function Toast(props: { notice: Notice | null; lang: "uk" | "en"; actionLabel?: string; onAction?: (n: Notice) => void; openTrackId?: string | null; onClose: () => void }) {
+export function Toasts(props: ToastProps & { notices: Notice[] }) {
+  const { notices, ...rest } = props;
+  return (
+    <div className="pointer-events-none fixed bottom-4 right-4 z-[90] flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2">
+      {notices.map((n) => <Toast key={n.id} notice={n} {...rest} />)}
+    </div>
+  );
+}
+
+function Toast(props: ToastProps & { notice: Notice }) {
   const { notice, lang, actionLabel, onAction, openTrackId, onClose } = props;
   const [hover, setHover] = useState(false);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    if (!notice || hover) return;
-    const t = setTimeout(() => closeRef.current(), HIDE_MS);
+    if (hover) return;
+    const t = setTimeout(() => closeRef.current(notice.id), HIDE_MS);
     return () => clearTimeout(t);
-  }, [notice, hover]);
-  if (!notice) return null;
+  }, [notice.id, hover]);
   const err = notice.kind === "error";
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[90] flex max-w-[calc(100vw-2rem)] justify-end">
-      <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"}
-        onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
-        className={`pointer-events-auto flex w-80 max-w-full items-start gap-3 rounded-xl border-2 bg-surface px-4 py-3 text-sm shadow-lg ${FRAME[notice.kind]}`}>
-        <div className="min-w-0 flex-1">
-          {notice.title && <p className="break-words font-bold text-ink">{notice.title}</p>}
-          <p className={`break-words ${err ? "text-rose-400" : "text-ink"}`}>{notice.text}</p>
-          {actionLabel && onAction && notice.trackId && notice.trackId !== openTrackId && (
-            <button type="button" className={`${btn.primary} mt-2`} onClick={() => { onAction(notice); onClose(); }}>{actionLabel}</button>
-          )}
-        </div>
-        <button type="button" onClick={onClose} className={btn.icon} aria-label={lang === "en" ? "Close" : "Закрити"} title={lang === "en" ? "Close" : "Закрити"}>
-          <X className="w-4 h-4" />
-        </button>
+    <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"}
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      className={`pointer-events-auto flex w-80 max-w-full items-start gap-3 rounded-xl border-2 bg-surface px-4 py-3 text-sm shadow-lg ${FRAME[notice.kind]}`}>
+      <div className="min-w-0 flex-1">
+        {notice.title && <p className="break-words font-bold text-ink">{notice.title}</p>}
+        <p className={`break-words ${err ? "text-rose-400" : "text-ink"}`}>{notice.text}</p>
+        {actionLabel && onAction && notice.trackId && notice.trackId !== openTrackId && (
+          <button type="button" className={`${btn.primary} mt-2`} onClick={() => { onAction(notice); onClose(notice.id); }}>{actionLabel}</button>
+        )}
       </div>
+      <button type="button" onClick={() => onClose(notice.id)} className={btn.icon} aria-label={lang === "en" ? "Close" : "Закрити"} title={lang === "en" ? "Close" : "Закрити"}>
+        <X className="w-4 h-4" />
+      </button>
     </div>
   );
 }

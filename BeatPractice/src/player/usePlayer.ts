@@ -15,6 +15,7 @@ import { summarizeTrack } from "../utils/trackSummary";
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
 const LOOKUP_RULES = 2;
+const MAX_NOTICES = 3;
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
 const MAX_STEMS = 8;
@@ -273,22 +274,23 @@ export function usePlayer() {
   const playlistRef = useRef(playlist);
   playlistRef.current = playlist;
   // a short message in the corner (not an error line under the waveform)
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const noticeSeq = useRef(0);
   const [loadWave, setLoadWave] = useState<{ values: number[]; fake: boolean } | null>(null);   // the picture drawn in the place of the waveform while loading
   const peaksFor = useRef(-1);
   const openStartedAt = useRef(0);   // when the last track was asked to open (a green message appears only after a wait that was noticeable)
-  const noticeRef = useRef<Notice | null>(null);
-  noticeRef.current = notice;
+  const openIdRef = useRef<string | null>(null);   // the track on the screen (kept up to date below)
   // kinds: "error" = critical (red frame), "info" = informational (yellow frame), "success" = finished well (green frame).
-  // The same text that is already on the screen is not shown again (the poll of the core could repeat one error every tick).
+  // Good news about the track that is on the screen is not shown: the person sees it anyway.
+  // A text that is already shown is not repeated (the poll of the core could repeat one error every tick); at most MAX_NOTICES at once.
   const notify = useCallback((text: string, kind: NoticeKind = "info", trackId?: string, title?: string) => {
-    const cur = noticeRef.current;
-    if (cur && cur.text === text && cur.kind === kind && cur.trackId === trackId && cur.title === title) return;
-    setNotice({ id: ++noticeSeq.current, title, text, kind, trackId });
+    if (kind === "success" && trackId && trackId === openIdRef.current) return;
+    const id = ++noticeSeq.current;
+    setNotices((list) => (list.some((n) => n.text === text && n.kind === kind && n.trackId === trackId && n.title === title)
+      ? list : [...list, { id, title, text, kind, trackId }].slice(-MAX_NOTICES)));
   }, []);
-  const dismissNotice = useCallback(() => setNotice(null), []);
-  const dismissNoticeIfStarts = useCallback((prefix: string) => setNotice((n) => (n && n.text.startsWith(prefix) ? null : n)), []);
+  const dismissNotice = useCallback((id: number) => setNotices((list) => list.filter((n) => n.id !== id)), []);
+  const dismissNoticeIfStarts = useCallback((prefix: string) => setNotices((list) => list.filter((n) => !n.text.startsWith(prefix))), []);
   const snapRef = useRef<Snapshot | null>(null);
   snapRef.current = snap;
   // Tracks whose rhythm is being analysed in the background while the current track keeps playing: id -> file path
@@ -623,6 +625,9 @@ export function usePlayer() {
     })();
     return () => { stop = true; };
   }, [init?.loaded, playlist.length, bgCount, patchItem]);
+
+  openIdRef.current = activeId;
+  useEffect(() => { setNotices((list) => list.filter((n) => !(n.kind === "success" && n.trackId === activeId))); }, [activeId]);
 
   // open the remembered track once the core is available
   const autoOpened = useRef(false);
@@ -1225,7 +1230,7 @@ export function usePlayer() {
       if (libs.length > 0 && paths.length === 0) return;
       const good = paths.filter(isAudio);
       if (good.length === 0) {
-        if (paths.length > 0) notify("Підтримуються файли mp3, wav, flac, ogg, відео (mp4, m4v, mov) і пакети beatpack.", "info");
+        if (paths.length > 0) notify("Підтримуються файли mp3, wav, flac, ogg, відео (mp4, m4v, mov) і пакети beatpack.", "error");
         return;
       }
       const known = new Set(playlistRef.current.map((p) => p.path));
@@ -1611,7 +1616,7 @@ export function usePlayer() {
     // the open track is shown in the playlist like the ones in the background
     analysingId: snap?.state === BC.ANALYZING ? activeId : null,
     analysingProgress: snap?.progress ?? 0,
-    notice,
+    notices,
     dismissNotice,
     removeTrack,
     reorderTracks,

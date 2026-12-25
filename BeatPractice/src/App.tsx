@@ -5,7 +5,7 @@ import { BeatPracticeLogo } from './components/BeatPracticeLogo';
 import { CoverPlaceholder } from './components/CoverPlaceholder';
 import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
-import { Toast } from './components/Toast';
+import { Toasts } from './components/Toast';
 import { useKeepAwake } from './utils/keepAwake';
 import { useMediaKeys } from './utils/mediaKeys';
 import { LoopsPanel } from './components/LoopsPanel';
@@ -767,8 +767,8 @@ export default function App() {
         </main>
       </div>
 
-      <Toast
-        notice={player.notice}
+      <Toasts
+        notices={player.notices}
         lang={lang}
         actionLabel={lang === 'en' ? 'Open' : 'Відкрити'}
         openTrackId={activeTrackId}
