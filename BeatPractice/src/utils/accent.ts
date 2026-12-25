@@ -21,12 +21,12 @@ export const ACCENT_COLORS: AccentColor[] = [
 const ON_LIGHT = "255 255 255";
 const ON_DARK = "29 29 31";
 
-/** The choice of the person: one colour for both themes (the default is purple) or, only if they want it, a colour for each theme. */
+/** The choice of the person: one colour for both themes (the default is blue) or, only if they want it, a colour for each theme. */
 export interface AccentChoice { separate: boolean; both: string; light: string; dark: string }
-export const DEFAULT_ACCENT: AccentChoice = { separate: false, both: "purple", light: "purple", dark: "purple" };
+export const DEFAULT_ACCENT: AccentChoice = { separate: false, both: "blue", light: "blue", dark: "blue" };
 
 const KEY = "beatpractice_accent2";
-const OLD_KEY = "beatpractice_accent";   // the first version stored one id (or "default", which no longer exists: it becomes purple)
+const OLD_KEY = "beatpractice_accent";   // the first version stored one id (or "default", which no longer exists: it becomes the default colour)
 
 const known = (v: unknown): v is string => typeof v === "string" && ACCENT_COLORS.some((c) => c.id === v);
 
@@ -35,7 +35,8 @@ export function loadAccent(): AccentChoice {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const o = JSON.parse(raw);
-      return { separate: !!o.separate, both: known(o.both) ? o.both : "purple", light: known(o.light) ? o.light : "purple", dark: known(o.dark) ? o.dark : "purple" };
+      const d = DEFAULT_ACCENT;
+      return { separate: !!o.separate, both: known(o.both) ? o.both : d.both, light: known(o.light) ? o.light : d.light, dark: known(o.dark) ? o.dark : d.dark };
     }
     const old = localStorage.getItem(OLD_KEY);
     if (known(old)) return { separate: false, both: old, light: old, dark: old };
@@ -72,7 +73,7 @@ export function applyAccent(id: string, isDark: boolean): void {
 
 /** The current accent as "r g b" (what the CSS sees), for canvas drawing. Re-renders when the accent or the theme changes. */
 export function useAccentRgb(isDark: boolean): string {
-  const read = () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || (isDark ? "191 90 242" : "0 122 255");
+  const read = () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || (isDark ? "98 173 253" : "12 98 183");
   const [v, setV] = useState(read);
   useEffect(() => {
     const on = () => setV(read());

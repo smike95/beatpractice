@@ -35,21 +35,6 @@ export function SettingsDialog(props: {
   const [fontId, setFontId] = useState(loadFontId);
   useEffect(() => { preloadAllFonts(); }, []);                       // so that every name below can be shown in its own typeface
   const chooseFont = (id: string) => { setFontId(id); saveFontId(id); void applyAppFont(id); };
-  const fontGroup = (title: string, group: "standard" | "styled") => (
-    <div className="space-y-1">
-      <div className="text-xs text-ink-3">{title}</div>
-      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" role="radiogroup" aria-label={title}>
-        {FONTS.filter((f) => f.group === group).map((f) => (
-          <button key={f.id} type="button" role="radio" aria-checked={fontId === f.id} id={`settings-font-${f.id}`} onClick={() => chooseFont(f.id)}
-            className={`rounded-lg border px-3 py-2 text-left text-sm cursor-pointer ${fontId === f.id ? "border-accent bg-accent/10 font-bold text-ink" : "border-outline text-ink-2 hover:bg-canvas"}`}
-            style={{ fontFamily: f.stack }}>
-            <span className="block truncate">{lang === "en" ? f.label.en : f.label.uk}</span>
-            <span className="block truncate text-xs text-ink-3">{L("Аа Бб Її Єє 0123 ♩", "Aa Bb Cc Gg 0123 ♩")}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
 
   return (
     <Modal id="settings-dialog" width="md" onClose={onClose}>
@@ -89,8 +74,16 @@ export function SettingsDialog(props: {
 
       <div className="space-y-2">
         <div className={label}>{L("Шрифт", "Font")}</div>
-        {fontGroup(L("Стандартні", "Standard"), "standard")}
-        {fontGroup(L("Стилізовані", "Stylised"), "styled")}
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2" role="radiogroup" aria-label={L("Шрифт", "Font")}>
+          {FONTS.map((f) => (
+            <button key={f.id} type="button" role="radio" aria-checked={fontId === f.id} id={`settings-font-${f.id}`} onClick={() => chooseFont(f.id)}
+              className={`rounded-lg border px-3 py-2 text-left text-sm cursor-pointer ${fontId === f.id ? "border-accent bg-accent/10 font-bold text-ink" : "border-outline text-ink-2 hover:bg-canvas"}`}
+              style={{ fontFamily: f.stack }}>
+              <span className="block truncate">{lang === "en" ? f.label.en : f.label.uk}</span>
+              <span className="block truncate text-xs text-ink-3">{L("Аа Бб Її Єє 0123 ♩", "Aa Bb Cc Gg 0123 ♩")}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="space-y-2">

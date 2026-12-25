@@ -60,9 +60,9 @@ html.dark {
   --c-ink-4: 142 142 147;
   /* ACCENT: the only place where the accent exists (rgb triplets, so alpha works). The default is purple in both themes;
      the interface (utils/accent.ts) can replace these four with another Apple system colour. */
-  --accent: 237 122 254;          /* the default: purple (same as the "purple" of utils/accent.ts) */
-  --accent-hover: 240 155 252;
-  --accent-text: 237 122 254;
+  --accent: 98 173 253;           /* the default: blue (same as the "blue" of utils/accent.ts) */
+  --accent-hover: 130 189 254;
+  --accent-text: 98 173 253;
   --accent-on: 29 29 31;
   --color-play: #30d158;
   --color-play-hover: #28b84c;
@@ -88,9 +88,9 @@ html.light {
   --c-ink-2: 44 44 46;
   --c-ink-3: 110 110 115;
   --c-ink-4: 142 142 147;
-  --accent: 164 10 183;           /* the default: purple (same as the "purple" of utils/accent.ts) */
-  --accent-hover: 143 9 159;
-  --accent-text: 164 10 183;
+  --accent: 12 98 183;            /* the default: blue (same as the "blue" of utils/accent.ts) */
+  --accent-hover: 9 84 159;
+  --accent-text: 12 98 183;
   --accent-on: 255 255 255;
   --color-play: #248a3d;
   --color-play-hover: #1d7233;
