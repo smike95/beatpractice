@@ -1,7 +1,7 @@
 {
   "name": "beatpractice",
   "private": true,
-  "version": "1.5.57",
+  "version": "1.5.58",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,7 @@
     "tauri": "tauri",
     "test:covers": "esbuild tests/coverOrder.test.ts --bundle --platform=node --outfile=.tmp-cover-test.js --log-level=error && node .tmp-cover-test.js",
     "test:messages": "esbuild tests/messages.test.ts --bundle --platform=node --outfile=.tmp-messages-test.js --log-level=error && node .tmp-messages-test.js",
+    "test:sure": "esbuild tests/sure.test.ts --bundle --platform=node --outfile=.tmp-sure-test.js --log-level=error && node .tmp-sure-test.js",
     "test:names": "esbuild tests/parseName.test.ts --bundle --platform=node --outfile=.tmp-names-test.js --log-level=error && node .tmp-names-test.js",
     "test:smoother": "esbuild tests/positionSmoother.test.ts --bundle --platform=node --outfile=.tmp-smoother-test.js --log-level=error && node .tmp-smoother-test.js"
   },

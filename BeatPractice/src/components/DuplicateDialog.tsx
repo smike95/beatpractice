@@ -22,11 +22,14 @@ export function DuplicateDialog(props: { lang: Lang; ask: DupAsk; tags: Playlist
   const yes = L("так", "yes"), no = L("ні", "no");
   const tagNames = (it: PlaylistItem) => (it.tags ?? []).map((id) => tags.find((t) => t.id === id)?.name).filter((x): x is string => !!x);
 
-  const column = (it: PlaylistItem, heading: string) => {
+  const column = (it: PlaylistItem, heading: string, choice: DupChoice) => {
     const tg = tagNames(it);
     const ext = /\.beatpack$/i.test(it.path) ? L("пакет", "pack") : L("аудіофайл", "audio file");
     return (
-      <div className="min-w-0 flex-1 space-y-1.5 rounded-xl border border-outline/70 p-3">
+      <div role="button" tabIndex={0} id={`dup-tile-${choice}`} title={L("Натисніть, щоб залишити цей трек", "Click to keep this track")}
+        onClick={() => onAnswer(choice, all)}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onAnswer(choice, all); } }}
+        className="min-w-0 flex-1 space-y-1.5 rounded-xl border-2 border-outline/70 p-3 cursor-pointer transition-colors hover:border-accent hover:bg-control/60">
         <p className="text-xs font-bold uppercase tracking-wide text-accent-text">{heading}</p>
         <div className="flex items-center gap-3">
           {it.cover ? <img src={it.cover} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" /> : <CoverPlaceholder className="h-14 w-14" rounded="rounded-lg" />}
@@ -47,15 +50,18 @@ export function DuplicateDialog(props: { lang: Lang; ask: DupAsk; tags: Playlist
   };
 
   return (
-    <Modal id="duplicate-dialog" width="lg" onClose={() => onAnswer("keep-existing", false)} closeOnEscape={false} layer="z-[100]">
-      <ModalHeader title={L("Такий трек уже є", "This track is already here")} onClose={() => onAnswer("keep-existing", false)} closeLabel={L("Пропустити", "Skip")} />
+    // no closing by a press outside: the answer is given in the dialog itself
+    <Modal id="duplicate-dialog" width="lg" layer="z-[100]">
+      <ModalHeader title={ask.bothNew ? L("Це однакові треки", "These tracks are the same") : L("Такий трек уже є", "This track is already here")} onClose={() => onAnswer("keep-existing", false)} closeLabel={L("Пропустити", "Skip")} />
       <p className="text-sm text-ink-2">
-        {L("Новий трек схожий на той, що вже є в плейлісті. Що залишити?", "The new track looks like one that is already in the playlist. Which one to keep?")}
+        {ask.bothNew
+          ? L("Натисніть на трек, який залишити, або об’єднайте обидва.", "Click the track to keep, or merge both.")
+          : L("Новий трек схожий на той, що вже є в плейлісті. Натисніть на трек, який залишити.", "The new track looks like one that is already in the playlist. Click the one to keep.")}
         {ask.total > 1 && <span className="text-ink-3"> {L(`(дублікат ${ask.index} з ${ask.total})`, `(duplicate ${ask.index} of ${ask.total})`)}</span>}
       </p>
       <div className="flex flex-col gap-3 sm:flex-row">
-        {column(ask.existing, L("Старий", "Old"))}
-        {column(ask.incoming, L("Новий", "New"))}
+        {column(ask.existing, ask.bothNew ? L("Перший", "First") : L("Старий", "Old"), "keep-existing")}
+        {column(ask.incoming, ask.bothNew ? L("Другий", "Second") : L("Новий", "New"), "keep-new")}
       </div>
       <p className="text-xs text-ink-3">
         {L("«Об’єднати обидва» залишає один трек із найкращим з обох: виконавець, назва й обкладинка – з того, де вони є; звук – з того, де є партії чи розпізнавання; теги й цикли – з обох.", "“Merge both” keeps one track that has the best of both: artist, title and cover come from the one that has them; the sound comes from the one with separated parts or analysis; tags and loops are added from both.")}
@@ -67,8 +73,10 @@ export function DuplicateDialog(props: { lang: Lang; ask: DupAsk; tags: Playlist
         </label>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" id="btn-dup-keep-existing" className={btn.neutral} onClick={() => onAnswer("keep-existing", all)}>{L("Залишити старий", "Keep the old one")}</button>
-        <button type="button" id="btn-dup-keep-new" className={btn.neutral} onClick={() => onAnswer("keep-new", all)}>{L("Замінити на новий", "Replace with the new one")}</button>
+        {!ask.bothNew && (<>
+          <button type="button" id="btn-dup-keep-existing" className={btn.neutral} onClick={() => onAnswer("keep-existing", all)}>{L("Залишити старий", "Keep the old one")}</button>
+          <button type="button" id="btn-dup-keep-new" className={btn.neutral} onClick={() => onAnswer("keep-new", all)}>{L("Замінити на новий", "Replace with the new one")}</button>
+        </>)}
         <button type="button" id="btn-dup-merge" className={btn.cta} onClick={() => onAnswer("merge", all)}>{L("Об’єднати обидва", "Merge both")}</button>
       </div>
     </Modal>

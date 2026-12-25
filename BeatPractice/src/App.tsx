@@ -395,7 +395,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col font-sans selection:bg-control-hover selection:text-ink">
-      {isWindows && <div className="fixed top-0 right-0 z-50"><WindowControls lang={lang} /></div>}
+      {isWindows && <div className="fixed top-0 right-0 z-[110]"><WindowControls lang={lang} /></div>}
 
       <ModelsBanner lang={lang} />
 

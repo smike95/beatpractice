@@ -107,9 +107,12 @@ export function exactNameWords(fileName: string): string[] {
  * May the answer be filled in at once, without asking? Word for word, or very close: the file name is explained (almost) fully, the answer
  * adds only a little (a second credited artist, "remastered"), and no other answer is nearly as good. Anything less stays a suggestion.
  */
-export function isSure(best: { exact: boolean; covered: number; extra: number; score: number }, second?: { score: number }): boolean {
+export function isSure(best: { exact: boolean; covered: number; extra: number; score: number; matched?: number }, second?: { score: number }): boolean {
   if (best.exact) return true;
-  return best.covered >= 0.85 && best.extra <= 0.4 && (!second || best.score - second.score >= 0.3);
+  const clear = !second || best.score - second.score >= 0.3;
+  if (best.covered >= 0.85 && best.extra <= 0.4) return clear;
+  // a long file name (more artists, a site after the song): sure when nearly every word of the answer is in the name, three words at least
+  return (best.matched ?? 0) >= 3 && best.extra <= 0.2 && clear;
 }
 
 /** Is the name in the database (artist + title, in either order) the file name word for word, apart from numeric codes and web sites? */
@@ -280,7 +283,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     const queries = Array.from(new Set(guessed ? [freeQs[0], ...structured, ...freeQs.slice(1)] : [...structured, ...freeQs]));
 
     const inputS = sig(input);
-    const good = new Map<string, { rec: any; credit: string; score: number; exact: boolean; covered: number; extra: number }>();
+    const good = new Map<string, { rec: any; credit: string; score: number; exact: boolean; covered: number; extra: number; matched: number }>();
     for (const query of queries) {
       let data: any;
       try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
@@ -295,7 +298,8 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         const titleIn = sig(tw).length > 0 && sig(tw).every((w) => inputS.some((v) => sameWord(w, v)));
         if (!artistIn || !titleIn) continue;
         const ans = sig([...cw, ...tw]);
-        const covered = inputS.filter((w) => ans.some((v) => sameWord(w, v))).length / Math.max(1, inputS.length);   // how much of the file name the answer explains
+        const matched = inputS.filter((w) => ans.some((v) => sameWord(w, v))).length;
+        const covered = matched / Math.max(1, inputS.length);   // how much of the file name the answer explains
         const extra = ans.filter((v) => !inputS.some((w) => sameWord(w, v))).length / Math.max(1, ans.length);          // answer words the file name does not have
         // the file name is explained (almost) fully, or it has a long tail (a second title, a site, a note) and the answer holds the rest
         if (!(covered >= 0.85 || (covered >= 0.4 && inputS.length >= 5))) continue;
@@ -305,7 +309,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         const score = covered * 2 - extra + Math.min(10, rec.releases?.length ?? 0) * 0.02 - (rec.disambiguation ? 0.15 : 0) + (exact ? 5 : 0);
         const key = norm(credit + " " + rec.title);
         const old = good.get(key);
-        if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra });
+        if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra, matched });
       }
       if (good.size >= 1) break;   // this question already answered
     }

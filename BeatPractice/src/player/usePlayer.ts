@@ -15,7 +15,7 @@ import { addedFromPack, errorText, msg } from "../utils/messages";
 // audio files, video files (only the sound of them is used) and BeatPack files
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
-const LOOKUP_RULES = 2;
+const LOOKUP_RULES = 3;
 const MAX_NOTICES = 3;
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
@@ -68,7 +68,7 @@ function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
         const items = j.items.map((raw: any) => {
           // the rules for file names got better: tracks that are still without a name are searched again, once
           const it0 = raw.lookupRules === LOOKUP_RULES || raw.lookupDeclined || raw.artist || raw.title ? { ...raw, lookupRules: LOOKUP_RULES }
-            : { ...raw, lookupRules: LOOKUP_RULES, lookupTried: false, lookupMisses: 0 };
+            : { ...raw, lookupRules: LOOKUP_RULES, lookupTried: false, lookupMisses: 0, suggestion: undefined };
           // a track that was marked "searched" but has neither a name nor a cover (a "nothing found" that was believed too early) is searched again,
           // for two more starts at most
           const it = it0.lookupTried && !it0.lookupDeclined && !it0.artist && !it0.title && !it0.cover && !it0.suggestion && (it0.lookupMisses ?? 0) < 2
@@ -186,6 +186,7 @@ export interface DupAsk {
   incoming: PlaylistItem;
   index: number;   // which duplicate of this batch it is
   total: number;   // how many duplicates the batch has
+  bothNew: boolean; // both files are being added right now: neither is the old one
 }
 
 /** A new loop that shares bars with existing loops, waiting for the user's decision. */
@@ -590,7 +591,7 @@ export function usePlayer() {
         const st = await core.bgStatus(path).catch(() => null);
         if (stop || !st) return;
         const item = playlistRef.current.find((p) => p.id === id);
-        const finish = () => { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
+        const finish = () => { bgJobs.current.delete(id); infoAsked.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
         if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
         if (st.state === 4) { finish(); const why = errorText(st.error, "analysis");
           notify(`${msg("analyseFailed")}. ${why}`, "error", undefined, displayName(item));  continue; }
@@ -1164,7 +1165,7 @@ export function usePlayer() {
         n++;
         let choice: DupChoice | null = remembered;
         if (!choice) {
-          const a = await new Promise<{ choice: DupChoice; all: boolean }>((res) => { dupResolver.current = res; setDupAsk({ existing: ex, incoming: it, index: n, total }); });
+          const a = await new Promise<{ choice: DupChoice; all: boolean }>((res) => { dupResolver.current = res; setDupAsk({ existing: ex, incoming: it, index: n, total, bothNew: !playlistRef.current.some((p) => p.id === ex.id) }); });
           choice = a.choice;
           if (a.all) remembered = choice;
         }
@@ -1276,7 +1277,8 @@ export function usePlayer() {
         const added = items.filter((it) => finalId.get(it.id) === it.id);
         if (added.length > 0 && (!activeId || !playlistRef.current.some((p) => p.id === activeId))) {
           setActiveId(added[0].id);
-          void openTrack(added[0]);
+          const first = playlistRef.current.find((p) => p.id === added[0].id) ?? added[0];   // the file that was chosen in the duplicate dialog
+          void openTrack(first);
         }
       })();
     },
