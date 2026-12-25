@@ -489,12 +489,17 @@ export function Waveform(props: Props) {
     headerRects.current = rects;
 
     // playhead (not shifted)
-    const px = xOf(p);
+    // While following, the place of the playhead is counted from the exact start of the window (the one the shifted picture has), not from
+    // the start rounded to device pixels: from that one it moved by a pixel there and back. The rounding is to device pixels, and the small
+    // addition keeps a middle that falls between two pixels on one side of the border.
+    const px = followsPlayhead && playing ? ((p - clampStart(p - viewDur / 2)) / viewDur) * w : xOf(p);
     if (px >= -2 && px <= w + 2) {
+      const dpr = window.devicePixelRatio || 1;
+      const hx = Math.floor(px * dpr + 0.5 + 1e-4) / dpr;
       ctx.fillStyle = colors.play;
-      ctx.fillRect(Math.round(px) - 1, 0, 2, MAIN_H);
+      ctx.fillRect(hx - 1, 0, 2, MAIN_H);
       ctx.beginPath();
-      ctx.arc(Math.round(px), 5, 4, 0, Math.PI * 2);
+      ctx.arc(hx, 5, 4, 0, Math.PI * 2);
       ctx.fill();
     }
 
