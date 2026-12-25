@@ -29,8 +29,8 @@ interface Props {
   countInOn: boolean;               // the count-in is switched on (metronome settings)
   countInBars: number;              // the same setting as in the metronome settings: 0 = off, 1 or 2 bars
   onCountInBars: (n: number) => void;
-  countInOnlyAtStart: boolean;      // the same setting as in the metronome settings
-  onCountInMode: (onlyAtStart: boolean) => void;
+  countInOnLoop: boolean;           // count-in before every round of the loop, not only at the launch
+  onCountInOnLoop: (everyRound: boolean) => void;
 }
 
 function lastLE(arr: number[], t: number): number {
@@ -155,14 +155,14 @@ export function LoopsPanel(props: Props) {
           />
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span className="text-xs font-semibold text-ink-2">{L("Коли звучить", "When")}</span>
+          <span className="text-xs font-semibold text-ink-2">{L("У циклі", "In a loop")}</span>
           <Segmented
-            id="switch-countin-mode-loops-tab"
-            ariaLabel={L("Коли звучить відлік", "When the count-in sounds")}
-            value={props.countInOnlyAtStart}
-            onChange={props.onCountInMode}
+            id="switch-countin-on-loop-loops-tab"
+            ariaLabel={L("Відлік у циклі", "Count-in in a loop")}
+            value={props.countInOnLoop}
+            onChange={props.onCountInOnLoop}
             disabled={!props.countInOn}
-            options={[{ value: true, label: L("Тільки на початку", "Only at the start") }, { value: false, label: L("Перед кожним запуском", "Before every play"), title: props.countInOn ? undefined : L("Спершу оберіть тривалість відліку", "Choose the length of the count-in first") }]}
+            options={[{ value: false, label: L("Перед запуском", "At the launch") }, { value: true, label: L("Перед кожним колом", "Before every round"), title: props.countInOn ? undefined : L("Спершу оберіть тривалість відліку", "Choose the length of the count-in first") }]}
           />
           </div>
         </div>

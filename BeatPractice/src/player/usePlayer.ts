@@ -235,6 +235,7 @@ export function usePlayer() {
     volume: 1.15,
     accentFirstBeat: false,
     countInBars: 0,
+    countInOnLoop: false,
     quietEnabled: false,
     quietClickBars: 2,
     quietBars: 1,
@@ -752,7 +753,7 @@ export function usePlayer() {
   useEffect(() => {
     if (!songReady) return;
     core.setMetronome(metronomeConfig.enabled, metronomeConfig.volume, metronomeConfig.accentFirstBeat).catch(() => {});
-    core.setCountIn(metronomeConfig.countInBars, true).catch(() => {});
+    core.setCountIn(metronomeConfig.countInBars, metronomeConfig.countInOnLoop).catch(() => {});
     core.setQuietBars(metronomeConfig.quietEnabled, metronomeConfig.quietClickBars, metronomeConfig.quietBars + (metronomeConfig.quietContinue ? 100 : 0)).catch(() => {});
   }, [songReady, metronomeConfig]);
 
@@ -850,14 +851,14 @@ export function usePlayer() {
     : null;
 
   // ---- actions --------------------------------------------------------------------------------
-  // The count-in always sounds before every repeat of a loop or of the track (the core is told so above). The setting
-  // "only at the start / before every play" decides only about going on after a pause.
+  // The count-in has two separate "when" settings. A loop: before the launch only, or also before every round (countInOnLoop, the core
+  // does that). The song without a loop: only when it plays from the start (repeats included), or before every play (countInOnlyAtStart).
   // Count-in switched off for one start (resuming in the middle with "count-in only at the start"); put back as soon as the sound runs.
   const countInHeld = useRef(false);
   useEffect(() => {
     if (snap?.playing && countInHeld.current) {
       countInHeld.current = false;
-      core.setCountIn(metronomeConfig.countInBars, true).catch(() => {});
+      core.setCountIn(metronomeConfig.countInBars, metronomeConfig.countInOnLoop).catch(() => {});
     }
   }, [snap?.playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -873,11 +874,9 @@ export function usePlayer() {
     if (snap.playing) { await core.pause(); return; }
     let pos = snap.position;
     if (loop.active && (pos < loop.start - 0.01 || pos >= loop.end - 0.01)) { pos = loop.start; await core.seek(pos); }
-    if (metronomeConfig.countInBars > 0 && metronomeConfig.countInOnlyAtStart) {
-      const startPos = loop.active ? loop.start : 0;
-      const firstBar = loop.active ? loop.start : (barTimes[0] ?? 0);
-      const atStart = pos <= startPos + 0.3 || pos <= firstBar + 0.05;
-      if (!atStart) { countInHeld.current = true; await core.setCountIn(0, true).catch(() => {}); }
+    if (metronomeConfig.countInBars > 0 && metronomeConfig.countInOnlyAtStart && !loop.active) {
+      const atStart = pos <= 0.3 || pos <= (barTimes[0] ?? 0) + 0.05;
+      if (!atStart) { countInHeld.current = true; await core.setCountIn(0, metronomeConfig.countInOnLoop).catch(() => {}); }
     }
     await core.play();
   }, [ready, snap, loop, metronomeConfig, barTimes]);

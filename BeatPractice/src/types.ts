@@ -86,7 +86,8 @@ export interface MetronomeConfig {
   quietEnabled: boolean; // quiet bars: some bars with clicks, then some bars without
   quietClickBars: number; // bars with clicks (1..16)
   quietBars: number; // silent bars (1..16)
-  countInOnlyAtStart?: boolean; // count-in only at the start of the track or loop and of each repeat (not when resuming after a pause); default: before every play
+  countInOnLoop: boolean; // a loop: count in before every round (false: only when it is launched)
+  countInOnlyAtStart?: boolean; // the song without a loop: count in only when it plays from the start, repeats included (not after a pause); default: before every play
   quietContinue?: boolean;      // quiet bars keep counting over loop repeats (default: every pass starts the pattern again)
 }
 

@@ -62,7 +62,7 @@ export function MetronomeSettingsForm(props: {
           options={CLICK_SOUND_NAMES.map(([uk, en], id) => ({ value: id, label: lang === "en" ? en : uk, disabled: soundCount <= id }))} />
       </Row>
       {countIn && (
-        <Row label={L("Коли звучить відлік", "When the count-in sounds")}>
+        <Row label={L("Відлік для пісні (без циклу)", "Count-in for the song (no loop)")}>
           <Segmented fill ariaLabel={L("Коли звучить відлік", "When the count-in sounds")} value={countIn.onlyAtStart} onChange={countIn.onMode} disabled={countIn.bars === 0}
             options={[{ value: true, label: L("Тільки на початку", "Only at the start") }, { value: false, label: L("Перед кожним запуском", "Before every play") }]} />
         </Row>

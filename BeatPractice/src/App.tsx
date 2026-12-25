@@ -717,8 +717,8 @@ export default function App() {
                 countInOn={isCountInOn}
                 countInBars={metronomeConfig.countInBars}
                 onCountInBars={(n) => setMetronomeConfig((prev) => ({ ...prev, countInBars: n }))}
-                countInOnlyAtStart={metronomeConfig.countInOnlyAtStart ?? false}
-                onCountInMode={(v) => setMetronomeConfig((prev) => ({ ...prev, countInOnlyAtStart: v }))}
+                countInOnLoop={metronomeConfig.countInOnLoop}
+                onCountInOnLoop={(v) => setMetronomeConfig((prev) => ({ ...prev, countInOnLoop: v }))}
                 onSelect={player.setSelectedLoop}
                 onActivate={player.activateLoop}
                 onUpdate={player.updateLoop}
