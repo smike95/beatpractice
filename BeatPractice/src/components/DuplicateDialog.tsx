@@ -54,11 +54,11 @@ export function DuplicateDialog(props: { lang: Lang; ask: DupAsk; tags: Playlist
         {ask.total > 1 && <span className="text-ink-3"> {L(`(дублікат ${ask.index} з ${ask.total})`, `(duplicate ${ask.index} of ${ask.total})`)}</span>}
       </p>
       <div className="flex flex-col gap-3 sm:flex-row">
-        {column(ask.existing, L("Наявний", "Existing"))}
+        {column(ask.existing, L("Старий", "Old"))}
         {column(ask.incoming, L("Новий", "New"))}
       </div>
       <p className="text-xs text-ink-3">
-        {L("«Об’єднати» залишає один трек із найкращим з обох: виконавець, назва й обкладинка – з того, де вони є; звук – з того, де є партії чи розпізнавання; теги й цикли – з обох.", "“Merge” keeps one track that has the best of both: artist, title and cover come from the one that has them; the sound comes from the one with separated parts or analysis; tags and loops are added from both.")}
+        {L("«Об’єднати обидва» залишає один трек із найкращим з обох: виконавець, назва й обкладинка – з того, де вони є; звук – з того, де є партії чи розпізнавання; теги й цикли – з обох.", "“Merge both” keeps one track that has the best of both: artist, title and cover come from the one that has them; the sound comes from the one with separated parts or analysis; tags and loops are added from both.")}
       </p>
       {left > 0 && (
         <label className="flex cursor-pointer select-none items-center gap-3">
@@ -67,9 +67,9 @@ export function DuplicateDialog(props: { lang: Lang; ask: DupAsk; tags: Playlist
         </label>
       )}
       <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" id="btn-dup-keep-existing" className={btn.neutral} onClick={() => onAnswer("keep-existing", all)}>{L("Залишити наявний", "Keep the existing")}</button>
-        <button type="button" id="btn-dup-keep-new" className={btn.neutral} onClick={() => onAnswer("keep-new", all)}>{L("Залишити новий", "Keep the new")}</button>
-        <button type="button" id="btn-dup-merge" className={btn.cta} onClick={() => onAnswer("merge", all)}>{L("Об’єднати", "Merge")}</button>
+        <button type="button" id="btn-dup-keep-existing" className={btn.neutral} onClick={() => onAnswer("keep-existing", all)}>{L("Залишити старий", "Keep the old one")}</button>
+        <button type="button" id="btn-dup-keep-new" className={btn.neutral} onClick={() => onAnswer("keep-new", all)}>{L("Замінити на новий", "Replace with the new one")}</button>
+        <button type="button" id="btn-dup-merge" className={btn.cta} onClick={() => onAnswer("merge", all)}>{L("Об’єднати обидва", "Merge both")}</button>
       </div>
     </Modal>
   );
