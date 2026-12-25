@@ -92,7 +92,6 @@ export function SettingsDialog(props: {
           <span>{L("Розпізнавати виконавця, назву й обкладинку за назвою файлу", "Recognise the artist, title and cover from the file name")}</span>
           <Switch checked={lookup} onChange={(v) => { setLookup(v); saveLookupEnabled(v); }} />
         </label>
-        <p className="text-xs text-ink-3">{L("Працює після додавання треку та коли ви натискаєте олівець біля назви. В інтернет іде лише очищена назва пісні та виконавець (MusicBrainz, Cover Art Archive, iTunes, Deezer), сам файл ніколи.", "Works after a track is added and when you press the pencil next to the title. Only the cleaned song name and artist go to the internet (MusicBrainz, Cover Art Archive, iTunes, Deezer), never the file itself.")}</p>
       </div>
 
       <div className="space-y-2">
