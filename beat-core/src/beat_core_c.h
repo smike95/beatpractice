@@ -31,6 +31,7 @@ BC_API void        bc_abort_open(bc_player*);
 BC_API int         bc_bg_start(bc_player*, const char* path);
 BC_API int         bc_bg_status(bc_player*, const char* path, float* progress, char* err, int errCap);
 /* JSON: the beat map of an already analysed song, read from the cache by its path (see Player::analysisInfoJson); valid until the next call */
+BC_API void        bc_bg_cancel(bc_player*, const char* path);   /* takes a waiting song out of the background queue */
 BC_API const char* bc_analysis_info(bc_player*, const char* path, int meter_mode);
 BC_API void        bc_unload(bc_player*);               /* forget the current song (no-op while loading) */
 BC_API int         bc_state(bc_player*);

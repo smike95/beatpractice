@@ -15,7 +15,7 @@ import { addedFromPack, errorText, msg } from "../utils/messages";
 // audio files, video files (only the sound of them is used) and BeatPack files
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
-const LOOKUP_RULES = 3;
+const LOOKUP_RULES = 4;
 const MAX_NOTICES = 3;
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
@@ -580,6 +580,15 @@ export function usePlayer() {
     void startRecognitionRef.current(item.id);                       // artist, title and cover are looked up meanwhile
     setBgProgress((m) => ({ ...m, [item.id]: -1 }));
     return true;
+  }, []);
+
+  /** Takes a waiting track out of the queue of analyses. */
+  const cancelAnalysis = useCallback((id: string) => {
+    const path = bgJobs.current.get(id);
+    if (path === undefined) return;
+    bgJobs.current.delete(id);
+    setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; });
+    core.bgCancel(path).catch(() => {});
   }, []);
 
   const bgActive = Object.keys(bgProgress).length > 0;
@@ -1639,6 +1648,7 @@ export function usePlayer() {
     jumpBar,
     selectTrack,
     bgProgress,
+    cancelAnalysis,
     // the open track is shown in the playlist like the ones in the background
     analysingId: snap?.state === BC.ANALYZING ? activeId : null,
     analysingProgress: snap?.progress ?? 0,

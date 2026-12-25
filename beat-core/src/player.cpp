@@ -355,9 +355,11 @@ struct Player::Impl {
             bgRun(p);
         }
     }
+    bool bgCancelled(const std::string& path) { std::lock_guard<std::mutex> l(bgMu); return bgMap.find(path) == bgMap.end(); }
     void bgRun(const std::string& path) {
 #ifdef BEATCORE_WITH_ANALYSIS
         try {
+            if (bgCancelled(path)) return;                            // taken out of the queue while it waited for the foreground
             const CacheNames n = cacheNamesFor(path); migrateLegacyCache(n);
             Activations act;
             if (act.load(n.act)) return bgSet(path, 3, 1.f);
@@ -368,7 +370,7 @@ struct Player::Impl {
             if (mono.empty()) return bgSet(path, 4, 0.f, "Cannot decode this file.");
             bgWaitForForeground();                                    // the song that the person is opening has the network first
             std::lock_guard<std::mutex> net(analysisMu);
-            if (bgStop) return;
+            if (bgStop || bgCancelled(path)) return;
             if (act.load(n.act)) return bgSet(path, 3, 1.f);          // the foreground has made it meanwhile
             bgSet(path, 2, 0.f);
             BeatAnalyzer analyzer(melP, netP);
@@ -699,6 +701,14 @@ int Player::bgAnalyzeStart(const std::string& path) {
     m.bgCv.notify_all();
     return 0;
 #endif
+}
+void Player::bgAnalyzeCancel(const std::string& path) {
+    auto& m = *impl_;
+    std::lock_guard<std::mutex> l(m.bgMu);
+    auto it = m.bgMap.find(path);
+    if (it == m.bgMap.end() || it->second.state != 1) return;
+    m.bgMap.erase(it);                                      // the worker drops a song that has no entry
+    m.bgQueue.erase(std::remove(m.bgQueue.begin(), m.bgQueue.end(), path), m.bgQueue.end());
 }
 int Player::bgAnalyzeStatus(const std::string& path, float* progress, std::string* err) const {
     auto& m = *impl_;

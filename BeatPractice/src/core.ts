@@ -157,6 +157,7 @@ export const core = {
   setMeterMode: (mode: number) => invoke<boolean>("core_set_meter_mode", { mode }),
   setClickSound: (id: number) => invoke<void>("core_set_click_sound", { id }),
   setClickSubdivision: (mode: number) => invoke<void>("core_set_click_subdivision", { mode }),
+  bgCancel: (path: string) => invoke<void>("core_bg_cancel", { path }),
   analysisInfo: async (path: string, mode: number): Promise<AnalysisInfo> => {
     try { return JSON.parse(await invoke<string>("core_analysis_info", { path, mode })) as AnalysisInfo; } catch { return { found: false }; }
   },

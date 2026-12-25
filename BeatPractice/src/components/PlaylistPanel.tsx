@@ -15,6 +15,7 @@ interface PlaylistPanelProps {
   activeTrackId: string | null;
   isPlaying: boolean;
   /** tracks being analysed in the background while another track plays: id -> 0..1 */
+  onCancelAnalysis?: (id: string) => void;   // takes a waiting track out of the queue
   bgProgress?: Record<string, number>;
   onSelectTrack: (item: PlaylistItem) => void;
   onRemoveTrack: (id: string, e: React.MouseEvent) => void;
@@ -76,6 +77,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   activeTrackId,
   isPlaying,
   bgProgress,
+  onCancelAnalysis,
   onSelectTrack,
   onRemoveTrack,
   onOpenAddFiles,
@@ -470,6 +472,14 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     )}
                   </div>
                 </div>
+                {!isActive && onCancelAnalysis && bgProgress && (bgProgress[item.id] ?? 0) < 0 && (
+                  <button type="button" id={`cancel-analysis-${item.id}`}
+                    onClick={(e) => { e.stopPropagation(); onCancelAnalysis(item.id); }}
+                    title={lang === 'en' ? 'Cancel the analysis' : 'Скасувати аналіз'} aria-label={lang === 'en' ? 'Cancel the analysis' : 'Скасувати аналіз'}
+                    className="shrink-0 rounded-lg p-2.5 sm:p-1.5 text-ink-3 hover:bg-control hover:text-ink cursor-pointer">
+                    <X className="w-5 h-5" />
+                  </button>
+                )}
 
                 {manage && hasTags && (
                   <button

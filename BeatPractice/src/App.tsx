@@ -416,6 +416,7 @@ export default function App() {
             playlist={playlist.map((it) => ({ ...it, trackInfo: { ...it.trackInfo, duration: it.trackInfo.duration / (it.speed > 0 ? it.speed : 1) } }))}
             activeTrackId={activeTrackId}
             isPlaying={isPlaying}
+            onCancelAnalysis={player.cancelAnalysis}
             bgProgress={player.analysingId ? { ...player.bgProgress, [player.analysingId]: player.analysingProgress } : player.bgProgress}
             onSelectTrack={handleSelectTrackFromPlaylist}
             onRemoveTrack={handleRemoveTrackFromPlaylist}

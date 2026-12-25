@@ -373,6 +373,10 @@ struct PackOptionsIn {
     loops: String,
     include_mix: bool,
 }
+#[tauri::command]
+fn core_bg_cancel(state: State<AppState>, path: String) -> Result<(), String> {
+    with_core(&state, |c| c.bg_cancel(&path))
+}
 /// JSON text: the beat map of an analysed song by its path (for the playlist, the song is not opened).
 #[tauri::command(async)]
 fn core_analysis_info(state: State<AppState>, path: String, mode: i32) -> Result<String, String> {
@@ -651,6 +655,7 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_http::init())
         .manage(AppState::default())
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -679,6 +684,7 @@ pub fn run() {
             core_bg_start,
             core_abort_open,
             core_bg_status,
+            core_bg_cancel,
             core_analysis_info,
             core_unload,
             core_snapshot,

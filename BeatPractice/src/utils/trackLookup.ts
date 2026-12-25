@@ -12,6 +12,7 @@
  * Privacy: only the cleaned artist and title go to the internet, never the file or its path; the switch is in Settings.
  */
 
+import { searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
 export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean }   // cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
@@ -107,7 +108,8 @@ export function exactNameWords(fileName: string): string[] {
  * May the answer be filled in at once, without asking? Word for word, or very close: the file name is explained (almost) fully, the answer
  * adds only a little (a second credited artist, "remastered"), and no other answer is nearly as good. Anything less stays a suggestion.
  */
-export function isSure(best: { exact: boolean; covered: number; extra: number; score: number; matched?: number }, second?: { score: number }): boolean {
+export function isSure(best: { exact: boolean; covered: number; extra: number; score: number; matched?: number; titleOnly?: boolean }, second?: { score: number }): boolean {
+  if (best.titleOnly) return false;   // the artist is not in the file name: only a suggestion
   if (best.exact) return true;
   const clear = !second || best.score - second.score >= 0.3;
   if (best.covered >= 0.85 && best.extra <= 0.4) return clear;
@@ -135,8 +137,12 @@ function dice(x: string, y: string): number {
   A.forEach((n, g) => { hit += Math.min(n, B.get(g) ?? 0); });
   return (2 * hit) / (x.length - 1 + y.length - 1);
 }
+/** Cyrillic written in Latin letters: "Карна" and "KARNA" are one name. */
+const LAT: Record<string, string> = { а: "a", б: "b", в: "v", г: "h", ґ: "g", д: "d", е: "e", є: "ie", ж: "zh", з: "z", и: "y", і: "i", ї: "i", й: "i", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch", ь: "", ю: "iu", я: "ia", ы: "y", э: "e", ё: "e", ъ: "" };
+export const latin = (s: string) => s.toLowerCase().replace(/[\u0400-\u04ff]/g, (c) => LAT[c] ?? c);
+
 /** Two words are "the same" if equal, if one begins the other (a cut-off name: "Peopl" / "People") or if they are very alike (a typo). */
-const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a) || dice(a, b) >= 0.8));
+const sameWord = (a: string, b: string) => a === b || latin(a) === latin(b) || (Math.min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a) || dice(a, b) >= 0.8));
 
 /** How well an answer ("artist title") fits the file name: the share of the name's words found in the answer, and of the answer's words found in the name. */
 function fit(input: string[], answer: string[]): { inCov: number; resCov: number } {
@@ -174,7 +180,7 @@ async function imageToCover(blob: Blob, size = 320): Promise<string> {
 
 async function tryImage(url: string, signal: AbortSignal): Promise<string> {
   try {
-    const r = await fetch(url, { signal });
+    const r = await (url.includes("coverartarchive.org") ? fetch(url, { signal }) : webFetch(url, { signal }));
     if (!r.ok) return "";
     const blob = await r.blob();
     return blob.size > 2000 && blob.type.startsWith("image/") ? await imageToCover(blob) : "";
@@ -283,37 +289,53 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     const queries = Array.from(new Set(guessed ? [freeQs[0], ...structured, ...freeQs.slice(1)] : [...structured, ...freeQs]));
 
     const inputS = sig(input);
-    const good = new Map<string, { rec: any; credit: string; score: number; exact: boolean; covered: number; extra: number; matched: number }>();
-    for (const query of queries) {
-      let data: any;
-      try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
-      catch (e) { if (signal.aborted) throw e; completed = false; netError = String((e as Error)?.message ?? e); continue; }   // try the next question
-      for (const rec of (Array.isArray(data?.recordings) ? data.recordings : [])) {
+    const good = new Map<string, { rec: any; credit: string; score: number; exact: boolean; covered: number; extra: number; matched: number; titleOnly?: boolean; cover?: string }>();
+    const consider = (rec: any) => {
         const credit = creditOf(rec);
-        if (!credit || !rec.title || (rec.score ?? 0) < 40) continue;
+        if (!credit || !rec.title || (rec.score ?? 0) < 40) return;
         const first = String(rec["artist-credit"]?.[0]?.name ?? rec["artist-credit"]?.[0]?.artist?.name ?? credit);
         const tw = words(String(rec.title)), pw = words(first), cw = words(credit);
         // the artist (the first credited one) and the whole title must be in the file name; a stranger's version of the song is not this song
         const artistIn = sig(pw).length > 0 && sig(pw).every((w) => inputS.some((v) => sameWord(w, v)));
         const titleIn = sig(tw).length > 0 && sig(tw).every((w) => inputS.some((v) => sameWord(w, v)));
-        if (!artistIn || !titleIn) continue;
+        // a catalogue may know the song while the file name has only its title (three words at least): offered, never filled in
+        const titleOnly = !artistIn && !!rec.fromCatalog && sig(tw).length >= 3 && inputS.every((w) => sig(tw).some((v) => sameWord(w, v)));
+        if (!titleIn || (!artistIn && !titleOnly)) return;
         const ans = sig([...cw, ...tw]);
         const matched = inputS.filter((w) => ans.some((v) => sameWord(w, v))).length;
         const covered = matched / Math.max(1, inputS.length);   // how much of the file name the answer explains
         const extra = ans.filter((v) => !inputS.some((w) => sameWord(w, v))).length / Math.max(1, ans.length);          // answer words the file name does not have
         // the file name is explained (almost) fully, or it has a long tail (a second title, a site, a note) and the answer holds the rest
-        if (!(covered >= 0.85 || (covered >= 0.4 && inputS.length >= 5))) continue;
+        if (!(covered >= 0.85 || (covered >= 0.4 && inputS.length >= 5))) return;
         const text = `${credit} ${rec.title} ${rec.disambiguation ?? ""}`;
-        if (OTHER.test(text) && !OTHER.test(whole)) continue;   // a karaoke copy, a tribute, a remix... that the file name does not ask for
+        if (OTHER.test(text) && !OTHER.test(whole)) return;   // a karaoke copy, a tribute, a remix... that the file name does not ask for
         const exact = isExactName(whole, credit, String(rec.title)) || isExactName(fileName, credit, String(rec.title));
         const score = covered * 2 - extra + Math.min(10, rec.releases?.length ?? 0) * 0.02 - (rec.disambiguation ? 0.15 : 0) + (exact ? 5 : 0);
-        const key = norm(credit + " " + rec.title);
+        const key = latin(norm(credit + " " + rec.title));
         const old = good.get(key);
-        if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra, matched });
-      }
+        if (old && !old.cover && rec.catalog) old.cover = rec.catalog;
+        if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra, matched, titleOnly, cover: rec.catalog ?? old?.cover });
+      };
+    for (const query of queries) {
+      let data: any;
+      try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
+      catch (e) { if (signal.aborted) throw e; completed = false; netError = String((e as Error)?.message ?? e); continue; }   // try the next question
+      for (const rec of (Array.isArray(data?.recordings) ? data.recordings : [])) consider(rec);
       if (good.size >= 1) break;   // this question already answered
     }
-    const ranked = Array.from(good.values()).sort((a, b) => b.score - a.score).slice(0, 4);
+    const order = () => Array.from(good.values()).sort((a, b) => b.score - a.score).slice(0, 4);
+    // nothing sure in MusicBrainz: two more catalogues
+    let catalogTracks: CatalogTrack[] | null = null;
+    const catalogs = async () => {
+      if (catalogTracks) return;
+      const got = await searchCatalogs(free(input), signal);
+      catalogTracks = got.tracks;
+      if (got.failed) completed = false;
+      for (const t of got.tracks) consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
+    };
+    const first = order();
+    if (!first.length || !isSure(first[0], first[1])) await catalogs();
+    const ranked = order();
     if (!ranked.length) return { result: null, completed, reason: completed ? "none" : "net", detail: netError };
     const best = ranked[0];
     const text = { artist: best.credit, title: String(best.rec.title) };
@@ -322,7 +344,15 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     const covers: string[] = [];
     try {
       // the releases of the best answer first, then those of the others (the same song as a single, on an album, on a compilation...)
+      const take = async (url?: string) => {
+        if (!url || covers.length >= maxCovers) return;
+        const c = await tryImage(url, signal);
+        if (c && !covers.includes(c)) { covers.push(c); opts.onCover?.(c, covers); }
+      };
       for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
+      for (const m of ranked) await take(m.cover);
+      // MusicBrainz knew the song but has no picture of it: the catalogues may have one
+      if (!covers.length && !catalogTracks) { await catalogs(); for (const m of order()) if (latin(norm(m.credit + " " + m.rec.title)) === latin(norm(best.credit + " " + best.rec.title))) await take(m.cover); }
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result
     return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure }, completed };
   } catch { completed = false; /* silent by design */ }
