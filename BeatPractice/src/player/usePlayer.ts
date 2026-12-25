@@ -235,7 +235,6 @@ export function usePlayer() {
     volume: 1.15,
     accentFirstBeat: false,
     countInBars: 0,
-    countInOnLoop: false,
     quietEnabled: false,
     quietClickBars: 2,
     quietBars: 1,
@@ -753,7 +752,7 @@ export function usePlayer() {
   useEffect(() => {
     if (!songReady) return;
     core.setMetronome(metronomeConfig.enabled, metronomeConfig.volume, metronomeConfig.accentFirstBeat).catch(() => {});
-    core.setCountIn(metronomeConfig.countInBars, metronomeConfig.countInOnLoop).catch(() => {});
+    core.setCountIn(metronomeConfig.countInBars, true).catch(() => {});
     core.setQuietBars(metronomeConfig.quietEnabled, metronomeConfig.quietClickBars, metronomeConfig.quietBars + (metronomeConfig.quietContinue ? 100 : 0)).catch(() => {});
   }, [songReady, metronomeConfig]);
 
@@ -851,12 +850,14 @@ export function usePlayer() {
     : null;
 
   // ---- actions --------------------------------------------------------------------------------
+  // The count-in always sounds before every repeat of a loop or of the track (the core is told so above). The setting
+  // "only at the start / before every play" decides only about going on after a pause.
   // Count-in switched off for one start (resuming in the middle with "count-in only at the start"); put back as soon as the sound runs.
   const countInHeld = useRef(false);
   useEffect(() => {
     if (snap?.playing && countInHeld.current) {
       countInHeld.current = false;
-      core.setCountIn(metronomeConfig.countInBars, metronomeConfig.countInOnLoop).catch(() => {});
+      core.setCountIn(metronomeConfig.countInBars, true).catch(() => {});
     }
   }, [snap?.playing]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -876,7 +877,7 @@ export function usePlayer() {
       const startPos = loop.active ? loop.start : 0;
       const firstBar = loop.active ? loop.start : (barTimes[0] ?? 0);
       const atStart = pos <= startPos + 0.3 || pos <= firstBar + 0.05;
-      if (!atStart) { countInHeld.current = true; await core.setCountIn(0, metronomeConfig.countInOnLoop).catch(() => {}); }
+      if (!atStart) { countInHeld.current = true; await core.setCountIn(0, true).catch(() => {}); }
     }
     await core.play();
   }, [ready, snap, loop, metronomeConfig, barTimes]);

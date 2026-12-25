@@ -83,11 +83,10 @@ export interface MetronomeConfig {
   volume: number; // 0..2
   accentFirstBeat: boolean;
   countInBars: number; // 0, 1 or 2
-  countInOnLoop: boolean;
   quietEnabled: boolean; // quiet bars: some bars with clicks, then some bars without
   quietClickBars: number; // bars with clicks (1..16)
   quietBars: number; // silent bars (1..16)
-  countInOnlyAtStart?: boolean; // count-in only when playing from the start (not when resuming after a pause); default: before every play
+  countInOnlyAtStart?: boolean; // count-in only at the start of the track or loop and of each repeat (not when resuming after a pause); default: before every play
   quietContinue?: boolean;      // quiet bars keep counting over loop repeats (default: every pass starts the pattern again)
 }
 
