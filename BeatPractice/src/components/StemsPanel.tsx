@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { errorText } from "../utils/messages";
 import { Slider } from "./Slider";
 import { Switch } from "./Switch";
 import { Loader2, RotateCcw } from "lucide-react";
@@ -74,7 +75,7 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
   if (state === 0 || state === 3) {
     return (
       <section className={card}>
-        {state === 3 && <p className="text-sm text-rose-400">{info?.error || L("Не вдалося розділити пісню.", "Separation failed.")}</p>}
+        {state === 3 && <p className="text-sm text-rose-400">{errorText(info?.error, "separateFailed")}</p>}
         <div>
           <button id="btn-split-song" className={primary} onClick={player.startStems}>
             <span className="inline-flex items-center gap-2">

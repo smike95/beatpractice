@@ -6,6 +6,7 @@ import { CoverPlaceholder } from './components/CoverPlaceholder';
 import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
 import { Toasts } from './components/Toast';
+import { setMessageLang } from './utils/messages';
 import { useKeepAwake } from './utils/keepAwake';
 import { useMediaKeys } from './utils/mediaKeys';
 import { LoopsPanel } from './components/LoopsPanel';
@@ -268,7 +269,8 @@ export default function App() {
   // Language state
   const [lang, setLang] = useState<Language>(() => {
     try {
-      const saved = localStorage.getItem('beatpractice_lang');
+      setMessageLang(lang);
+  const saved = localStorage.getItem('beatpractice_lang');
       if (saved === 'uk' || saved === 'en') return saved;
     } catch {}
     return 'uk';

@@ -10,6 +10,7 @@ import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates"
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
 import { bpmSpan } from "../utils/bpm";
 import { summarizeTrack } from "../utils/trackSummary";
+import { addedFromPack, errorText, msg } from "../utils/messages";
 
 // audio files, video files (only the sound of them is used) and BeatPack files
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
@@ -299,7 +300,7 @@ export function usePlayer() {
 
   // ---- start-up: find the core --------------------------------------------------------------
   useEffect(() => {
-    core.init().then(setInit).catch((e) => notify(String(e), "error"));
+    core.init().then(setInit).catch((e) => notify(errorText(e, "coreMissing"), "error"));
   }, [notify]);
 
   const chooseCoreDir = useCallback(async () => {
@@ -309,7 +310,7 @@ export function usePlayer() {
       await core.load(dir);
       setInit({ loaded: true, dir, error: null });
     } catch (e) {
-      setInit({ loaded: false, dir, error: String(e) });
+      setInit({ loaded: false, dir, error: errorText(e, "coreMissing") });
     }
   }, []);
 
@@ -326,7 +327,7 @@ export function usePlayer() {
         const s = await core.snapshot();
         if (!stop) { snapSeq.current = my; setSnap(s); }
       } catch (e) {
-        if (!stop) notify(String(e), "error");
+        if (!stop) notify(errorText(e), "error");
       } finally {
         busy = false;
       }
@@ -539,9 +540,9 @@ export function usePlayer() {
         await sleep(300);
       }
       if (!opened && openGen.current === gen) setOpeningId(null);
-      if (!opened && openGen.current === gen) notify("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.", "error", undefined, displayName(item));
+      if (!opened && openGen.current === gen) notify(msg("openFailed"), "error", undefined, displayName(item));
     } catch (e) {
-      if (openGen.current === gen) notify(String(e), "error");
+      if (openGen.current === gen) notify(errorText(e), "error");
     } finally {
       if (openGen.current === gen) {
         // Snapshots become trustworthy only once the core has really accepted THIS file. If it did not, whatever the core
@@ -591,11 +592,12 @@ export function usePlayer() {
         const item = playlistRef.current.find((p) => p.id === id);
         const finish = () => { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
         if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
-        if (st.state === 4) { finish(); notify(`Не вдалося проаналізувати: ${st.error}`, "error", undefined, displayName(item)); continue; }
+        if (st.state === 4) { finish(); const why = errorText(st.error, "analysis");
+          notify(`${msg("analyseFailed")}. ${why}`, "error", undefined, displayName(item));  continue; }
         if (st.state === 3) {
           finish();
           // never switch tracks by itself: the person may be listening to (or about to play) another one
-          notify("Розпізнано", "success", id, displayName(item));
+          notify(msg("analysed"), "success", id, displayName(item));
           continue;
         }
         const shown = st.state === 1 ? -1 : st.progress;   // -1 = waits in the queue (not started yet, or stepped aside for the song that is being opened)
@@ -637,6 +639,17 @@ export function usePlayer() {
     const item = playlistRef.current.find((p) => p.id === activeId);
     if (item) void openTrack(item);
   }, [init?.loaded, activeId, openTrack]);
+
+  // the song could not be opened (no steady beat, unreadable file...): say so, once for each attempt
+  const errorShownFor = useRef(0);
+  useEffect(() => {
+    if (!snap || snap.state !== BC.ERROR || opening.current || snapSeq.current < freshFrom.current) return;
+    if (!requestedId.current || errorShownFor.current === openGen.current) return;
+    errorShownFor.current = openGen.current;
+    setOpeningId(null);
+    const item = playlistRef.current.find((p) => p.id === requestedId.current);
+    notify(errorText(snap.error, "openFailed"), "error", undefined, item ? displayName(item) : undefined);
+  }, [snap, notify]);
 
   // when the core reports READY for the requested track: fetch data, apply the track's settings
   useEffect(() => {
@@ -701,7 +714,7 @@ export function usePlayer() {
         }
         setSongReady(true);
         setOpeningId(null);
-        if (item && Date.now() - openStartedAt.current >= 1500) notify(sNow.fromCache ? "Розкодовано" : "Розпізнано", "success", id, displayName(item));
+        if (item && Date.now() - openStartedAt.current >= 1500) notify(msg(sNow.fromCache ? "decoded" : "analysed"), "success", id, displayName(item));
         // the first time a track is opened (the tempo is known now): look up artist, title and cover once; if it fails (no internet...), the pencil tries again
         const first = playlistRef.current.find((p) => p.id === id);
         // (also when the text is there but the cover is not; an attempt that failed on the network is repeated the next time the track is opened)
@@ -754,6 +767,17 @@ export function usePlayer() {
     [song, snap?.duration], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const barTimes = useMemo(() => (song ? barStartTimes(song.times, song.posInBar) : []), [song]);
+  // a loop shorter than one bar is not turned on (it can only come from old or foreign data); the core itself refuses under 0.25 s
+  const barsRef = useRef({ barTimes, duration: 0 });
+  barsRef.current = { barTimes, duration: snap?.duration ?? 0 };
+  const applyLoop = useCallback(async (start: number, end: number) => {
+    const { barTimes: bars, duration } = barsRef.current;
+    let i = -1;
+    while (i + 1 < bars.length && bars[i + 1] <= start + 0.05) i++;
+    const barEnd = i >= 0 ? bars[i + 1] ?? duration : 0;
+    if (i >= 0 && end - start < barEnd - bars[i] - 0.05) return false;
+    return core.setLoop(start, end);
+  }, []);
   const variableTempo = useMemo(() => (song ? tempoVaries(song.times, song.posInBar, song.barLength) : false), [song]);
   // bar lengths of the song, most frequent first (e.g. ["4/4", "3/4"]). They are taken from the sections, so this line always agrees with the section
   // list: a stretch shorter than 4 bars at the edge of the song is absorbed into its neighbour and is not a meter of its own.
@@ -889,9 +913,9 @@ export function usePlayer() {
       }
       const slot = loops[idx];
       if (!slot) return;
-      const ok = await core.setLoop(slot.start, slot.end);
+      const ok = await applyLoop(slot.start, slot.end);
       if (!ok) {
-        notify("Цикл завеликий або замалий.", "info");
+        notify(msg("loopShort"), "info");
         return;
       }
       setActiveLoop(idx);
@@ -908,8 +932,8 @@ export function usePlayer() {
       const next = loops.map((l, i) => (i === idx ? slot : l));
       setLoops(next);
       if (activeLoop === idx) {
-        const ok = await core.setLoop(slot.start, slot.end);
-        if (!ok) notify("Цикл завеликий або замалий.", "info");
+        const ok = await applyLoop(slot.start, slot.end);
+        if (!ok) notify(msg("loopShort"), "info");
       }
       persistLoops(next, activeLoop);
     },
@@ -928,8 +952,8 @@ export function usePlayer() {
       setLoops(next);
       setSelectedLoop(idx);
       if (activeLoop === idx) {
-        const ok = await core.setLoop(put.start, put.end);
-        if (!ok) notify("Цикл завеликий або замалий.", "info");
+        const ok = await applyLoop(put.start, put.end);
+        if (!ok) notify(msg("loopShort"), "info");
       }
       persistLoops(next, activeLoop);
     },
@@ -974,9 +998,9 @@ export function usePlayer() {
       if (!makeNew && !loops[target]) return;
       const idx = makeNew ? loops.length : target;
       const slot: LoopSlot = makeNew ? { start, end } : { start, end, ...(loops[idx]?.name ? { name: loops[idx].name } : {}) };   // a replaced loop keeps its name
-      const ok = await core.setLoop(start, end);
+      const ok = await applyLoop(start, end);
       if (!ok) {
-        notify("Цикл завеликий або замалий.", "info");
+        notify(msg("loopShort"), "info");
         return;
       }
       const next = makeNew ? [...loops, slot] : loops.map((l, i) => (i === idx ? slot : l));
@@ -1026,8 +1050,8 @@ export function usePlayer() {
         idx = base.length;
         next = [...base, { start: nl.start, end: nl.end }];
       }
-      const ok = await core.setLoop(nl.start, nl.end);
-      if (!ok) { notify("Цикл завеликий або замалий.", "info"); return; }
+      const ok = await applyLoop(nl.start, nl.end);
+      if (!ok) { notify(msg("loopShort"), "info"); return; }
       setLoops(next);
       setSelectedLoop(idx);
       setActiveLoop(idx);
@@ -1210,13 +1234,13 @@ export function usePlayer() {
           }
           return next;
         });
-        notify(`Зі збірки: додано ${added.length}, уже були в плейлісті ${items.length - added.length}.`, "info");
+        notify(addedFromPack(added.length, items.length - added.length), "info");
         if (added.length > 0 && (!activeId || !playlistRef.current.some((p) => p.id === activeId))) {
           setActiveId(added[0].id);
           void openTrack(added[0]);
         }
       } catch (e) {
-        notify(`Не вдалося відкрити збірку: ${String(e)}`, "error");
+        notify(`${msg("packFailed")}. ${errorText(e, "packBroken")}`, "error");
       }
     },
     [activeId, openTrack, createTag, integrateItems],
@@ -1230,7 +1254,7 @@ export function usePlayer() {
       if (libs.length > 0 && paths.length === 0) return;
       const good = paths.filter(isAudio);
       if (good.length === 0) {
-        if (paths.length > 0) notify("Підтримуються файли mp3, wav, flac, ogg, відео (mp4, m4v, mov) і пакети beatpack.", "error");
+        if (paths.length > 0) notify(msg("unsupported"), "error");
         return;
       }
       const known = new Set(playlistRef.current.map((p) => p.path));
@@ -1320,7 +1344,7 @@ export function usePlayer() {
     // the separation has just finished (it was running): a green message, unless it was a quick load of parts that were already made
     if (was === 1 && stemsState === 2 && Date.now() - stemsStartedAt >= 1500) {
       const item = playlistRef.current.find((p) => p.id === activeId);
-      notify("Розібрано на партії", "success", item?.id, item ? displayName(item) : undefined);
+      notify(msg("separated"), "success", item?.id, item ? displayName(item) : undefined);
     }
   }, [stemsState, songReady, refreshStemsInfo, stemsStartedAt, activeId, notify]);
 
@@ -1358,7 +1382,7 @@ export function usePlayer() {
   const startStems = useCallback(() => {
     setStemsStartedAt(Date.now());
     persistMix(stemMix, true);
-    core.stemsStart().then((ok) => { if (!ok) refreshStemsInfo(); }).catch((e) => notify(String(e), "error"));
+    core.stemsStart().then((ok) => { if (!ok) refreshStemsInfo(); }).catch((e) => notify(errorText(e, "separateFailed"), "error"));
   }, [refreshStemsInfo, persistMix, stemMix, notify]);
   const cancelStems = useCallback(() => {
     core.stemsCancel().catch(() => {});
@@ -1414,7 +1438,7 @@ export function usePlayer() {
       setActiveLoop(null);
       await core.clearLoop().catch(() => {});
       const ok = await core.setMeterMode(mode).catch(() => false);
-      if (!ok) { notify("Не вдалося перерахувати розмір для цього треку.", "error"); return; }
+      if (!ok) { notify(msg("meterFailed"), "error"); return; }
       const fresh = await readySnapshot(() => false);   // the tempo is halved / doubled together with the mode
       const data = await core.songData();
       setSong(data);
