@@ -282,10 +282,10 @@ export function usePlayer() {
   noticeRef.current = notice;
   // kinds: "error" = critical (red frame), "info" = informational (yellow frame), "success" = finished well (green frame).
   // The same text that is already on the screen is not shown again (the poll of the core could repeat one error every tick).
-  const notify = useCallback((text: string, kind: NoticeKind = "info", trackId?: string) => {
+  const notify = useCallback((text: string, kind: NoticeKind = "info", trackId?: string, title?: string) => {
     const cur = noticeRef.current;
-    if (cur && cur.text === text && cur.kind === kind && cur.trackId === trackId) return;
-    setNotice({ id: ++noticeSeq.current, text, kind, trackId });
+    if (cur && cur.text === text && cur.kind === kind && cur.trackId === trackId && cur.title === title) return;
+    setNotice({ id: ++noticeSeq.current, title, text, kind, trackId });
   }, []);
   const dismissNotice = useCallback(() => setNotice(null), []);
   const dismissNoticeIfStarts = useCallback((prefix: string) => setNotice((n) => (n && n.text.startsWith(prefix) ? null : n)), []);
@@ -537,7 +537,7 @@ export function usePlayer() {
         await sleep(300);
       }
       if (!opened && openGen.current === gen) setOpeningId(null);
-      if (!opened && openGen.current === gen) notify("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.", "error");
+      if (!opened && openGen.current === gen) notify("Не вдалося відкрити файл. Перевірте, що він існує і не пошкоджений.", "error", undefined, displayName(item));
     } catch (e) {
       if (openGen.current === gen) notify(String(e), "error");
     } finally {
@@ -589,11 +589,11 @@ export function usePlayer() {
         const item = playlistRef.current.find((p) => p.id === id);
         const finish = () => { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
         if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
-        if (st.state === 4) { finish(); notify(`Не вдалося проаналізувати «${item.name}»: ${st.error}`, "error"); continue; }
+        if (st.state === 4) { finish(); notify(`Не вдалося проаналізувати: ${st.error}`, "error", undefined, displayName(item)); continue; }
         if (st.state === 3) {
           finish();
           // never switch tracks by itself: the person may be listening to (or about to play) another one
-          notify(`«${item.name}» проаналізовано і готовий до відкриття.`, "success", id);
+          notify("Розпізнано", "success", id, displayName(item));
           continue;
         }
         const shown = st.state === 1 ? -1 : st.progress;   // -1 = waits in the queue (not started yet, or stepped aside for the song that is being opened)
@@ -696,7 +696,7 @@ export function usePlayer() {
         }
         setSongReady(true);
         setOpeningId(null);
-        if (item && Date.now() - openStartedAt.current >= 1500) notify(`«${item.title || item.name}» розкодовано і готовий до відтворення.`, "success");
+        if (item && Date.now() - openStartedAt.current >= 1500) notify(sNow.fromCache ? "Розкодовано" : "Розпізнано", "success", id, displayName(item));
         // the first time a track is opened (the tempo is known now): look up artist, title and cover once; if it fails (no internet...), the pencil tries again
         const first = playlistRef.current.find((p) => p.id === id);
         // (also when the text is there but the cover is not; an attempt that failed on the network is repeated the next time the track is opened)
@@ -1315,7 +1315,7 @@ export function usePlayer() {
     // the separation has just finished (it was running): a green message, unless it was a quick load of parts that were already made
     if (was === 1 && stemsState === 2 && Date.now() - stemsStartedAt >= 1500) {
       const item = playlistRef.current.find((p) => p.id === activeId);
-      notify(`Розділення на партії завершено${item ? `: «${item.title || item.name}»` : ""}.`, "success");
+      notify("Розібрано на партії", "success", item?.id, item ? displayName(item) : undefined);
     }
   }, [stemsState, songReady, refreshStemsInfo, stemsStartedAt, activeId, notify]);
 

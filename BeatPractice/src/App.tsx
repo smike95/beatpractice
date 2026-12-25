@@ -771,6 +771,7 @@ export default function App() {
         notice={player.notice}
         lang={lang}
         actionLabel={lang === 'en' ? 'Open' : 'Відкрити'}
+        openTrackId={activeTrackId}
         onAction={(n) => { const it = player.playlist.find((p) => p.id === n.trackId); if (it) player.selectTrack(it, true); }}
         onClose={player.dismissNotice}
       />
