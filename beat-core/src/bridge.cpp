@@ -73,6 +73,7 @@ struct Bridge::Impl {
             return p.exportStart(r);
         }
         if (cmd == "core_file_duration") return std::to_string(probeAudioDuration(a.value("path", "")));
+        if (cmd == "core_forget_song") { p.forgetSong(a.value("path", "")); return "null"; }
         if (cmd == "core_bg_cancel") { p.bgAnalyzeCancel(a.value("path", "")); return "null"; }
         if (cmd == "core_analysis_info") return p.analysisInfoJson(a.value("path", ""), (int)num("mode", 0));
         if (cmd == "core_pack_info") return p.packInfoJson();           // a JSON text inside the result, as in the desktop app

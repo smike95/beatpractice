@@ -19,7 +19,7 @@ interface PlaylistPanelProps {
   onCancelAnalysis?: (id: string, running: boolean) => void;   // stops the analysis of a track (a running one is asked about)
   bgProgress?: Record<string, number>;
   onSelectTrack: (item: PlaylistItem) => void;
-  onRemoveTrack: (id: string, e: React.MouseEvent) => void;
+  onRemoveTrack: (id: string, e: React.MouseEvent, everything?: boolean) => void;
   onOpenAddFiles: () => void;
   onReorder: (from: number, to: number) => void;
   footer?: React.ReactNode;
@@ -110,63 +110,95 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
     ? 'flex flex-col h-full w-full'
     : 'border rounded-2xl p-4 shadow-sm flex flex-col bg-surface border-line shadow-xl';
 
-  // ---- reordering with the grip handle (pointer events: HTML5 drag-and-drop does not work reliably in the app window) ----
+  // ---- reordering: a tile is pulled sideways out of the list and put into a new place (pointer events: HTML5 drag-and-drop
+  // does not work reliably in the app window). Its place in the list moves with the pointer, so it is seen where it will land.
   const listRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [drag, setDrag] = useState<{ id: string; from: number; ins: number } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; from: number; to: number } | null>(null);
+  const dragged = useRef(false);                 // the click that ends a drag must not open the track
+  const endDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => endDrag.current?.(), []);
   const [pendingDelete, setPendingDelete] = useState<PlaylistItem | null>(null);
-  // the "Керувати" mode: only in it the tiles show the drag handles, the tag and the delete buttons
-  const [manage, setManage] = useState(false);
-  useEffect(() => { if (playlist.length === 0) setManage(false); }, [playlist.length]);
-  useEffect(() => { if (compact) setManage(false); }, [compact]);
-  // any action in the main window (a press on a button, a field, the waveform...; scrolling is not one) ends the Edit mode
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   useEffect(() => {
-    if (!manage) return;
-    const onDown = (e: PointerEvent) => {
-      const t = e.target as Element | null;
-      if (!t || !t.closest) return;
-      if (t.closest('#playlist-panel') || t.closest('.bp-modal-overlay')) return;
-      if (t.closest('button, a, input, select, textarea, canvas, label, [role="button"], [role="switch"], [role="tab"], [role="option"]')) setManage(false);
-    };
-    document.addEventListener('pointerdown', onDown, true);
-    return () => document.removeEventListener('pointerdown', onDown, true);
-  }, [manage]);
+    if (!menu) return;
+    const close = (e: Event) => { if (!(e.target as Element | null)?.closest?.('#track-menu')) setMenu(null); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null); };
+    document.addEventListener('pointerdown', close, true);
+    document.addEventListener('keydown', key);
+    window.addEventListener('blur', close);
+    window.addEventListener('scroll', close, true);
+    return () => { document.removeEventListener('pointerdown', close, true); document.removeEventListener('keydown', key); window.removeEventListener('blur', close); window.removeEventListener('scroll', close, true); };
+  }, [menu]);
 
   // the list that is shown: the whole playlist, or the tracks of the chosen tag in the order they have inside that tag
   const inTagView = !!tagView && !!viewList && !!onReorderInTag;
   const base = inTagView ? viewList! : playlist;
-  const insertionAt = (clientY: number): number => {
-    for (let i = 0; i < base.length; i++) {
-      const el = itemRefs.current[base[i].id];
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) return i;
-    }
-    return base.length;
-  };
-  const onGripDown = (e: React.PointerEvent, id: string, from: number) => {
-    e.stopPropagation();
-    e.preventDefault();
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    setDrag({ id, from, ins: from });
-  };
-  const onGripMove = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const list = listRef.current;
-    if (list) {
-      const r = list.getBoundingClientRect();
-      if (e.clientY < r.top + 24) list.scrollTop -= 14;
-      else if (e.clientY > r.bottom - 24) list.scrollTop += 14;
-    }
-    const ins = insertionAt(e.clientY);
-    if (ins !== drag.ins) setDrag({ ...drag, ins });
-  };
-  const onGripUp = (e: React.PointerEvent) => {
-    if (!drag) return;
-    const to = drag.ins > drag.from ? drag.ins - 1 : drag.ins;
-    setDrag(null);
-    try { (e.currentTarget as Element).releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-    if (to !== drag.from) (inTagView ? onReorderInTag! : onReorder)(drag.from, to);
+  const onCardDown = (e: React.PointerEvent<HTMLDivElement>, id: string, from: number) => {
+    dragged.current = false;
+    if (e.button !== 0 || query.trim() !== '' || (e.target as Element).closest('button')) return;
+    const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, pointer = e.pointerId;
+    const box = el.getBoundingClientRect();
+    let ghost: HTMLElement | null = null, to = from;
+    const others = base.filter((it) => it.id !== id);
+    const place = (y: number) => {
+      const list = listRef.current;
+      if (!list) return from;
+      // counted from the heights of the other tiles, not from where they are now: the moving gap must not push the target back and forth
+      let top = list.getBoundingClientRect().top - list.scrollTop, n = 0;
+      for (const it of others) {
+        const h = itemRefs.current[it.id]?.offsetHeight ?? box.height;
+        if (y > top + h / 2) n++;
+        top += h + 8;
+      }
+      return n;
+    };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      const dx = ev.clientX - x0, dy = ev.clientY - y0;
+      if (!ghost) {
+        if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy)) return;      // only a pull to the side takes the tile out
+        dragged.current = true;
+        ghost = el.cloneNode(true) as HTMLElement;
+        ghost.removeAttribute('id');
+        Object.assign(ghost.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, margin: '0', zIndex: '200', pointerEvents: 'none', boxShadow: '0 12px 32px rgba(0,0,0,.4)' });
+        ghost.classList.add('bg-control');
+        document.body.appendChild(ghost);
+      }
+      ev.preventDefault();
+      ghost.style.transform = `translate(${dx}px, ${dy}px) rotate(1.5deg)`;
+      const list = listRef.current;
+      if (list) {
+        const r = list.getBoundingClientRect();
+        if (ev.clientY < r.top + 24) list.scrollTop -= 14;
+        else if (ev.clientY > r.bottom - 24) list.scrollTop += 14;
+      }
+      to = place(ev.clientY);
+      setDrag({ id, from, to });
+    };
+    const stop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', stop);
+      window.removeEventListener('keydown', esc);
+      ghost?.remove();
+      ghost = null;
+      endDrag.current = null;
+      setDrag(null);
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return;
+      const moved = !!ghost && to !== from;
+      stop();
+      if (moved) (inTagView ? onReorderInTag! : onReorder)(from, to);
+    };
+    const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape') stop(); };
+    endDrag.current?.();
+    endDrag.current = stop;
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', stop);
+    window.addEventListener('keydown', esc);
   };
 
   // ---- search: the list is filtered while typing; Enter / the button opens the first track found ----
@@ -183,8 +215,13 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   const filtered = q !== '';
   const visible = base
     .map((item, index) => ({ item, index }))
-    .filter(({ item }) => q === '' || displayName(item).toLowerCase().includes(q))
-    ;
+    .filter(({ item }) => q === '' || displayName(item).toLowerCase().includes(q));
+  // while a tile is carried, the list already shows it in its new place
+  const shown = [...visible];
+  if (drag && !filtered) {
+    const [moved] = shown.splice(drag.from, 1);
+    if (moved) shown.splice(drag.to, 0, moved);
+  }
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (q !== '' && visible.length > 0) onSelectTrack(visible[0].item);
@@ -198,25 +235,42 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
 
   // the dialogs (tags, delete) are drawn in both states of the panel: if they lived only in the open one, folding the strip under a dialog
   // would hide it and hovering the strip would bring it back, in a loop
+  const menuItem = 'flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-control cursor-pointer';
+  const menuTrack = menu ? playlist.find((it) => it.id === menu.id) : undefined;
   const dialogs = (
     <>
+      {menu && menuTrack && createPortal(
+        <div id="track-menu" role="menu" style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 200)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 100)) }}
+          className="fixed z-[95] min-w-44 rounded-xl border border-outline bg-surface py-1 shadow-2xl">
+          {hasTags && (
+            <button type="button" role="menuitem" autoFocus className={menuItem} onClick={() => { setTagItemId(menuTrack.id); setMenu(null); }}>
+              <Tag className="w-4 h-4" />{lang === 'en' ? 'Add a tag' : 'Додати тег'}
+            </button>
+          )}
+          <button type="button" role="menuitem" className={menuItem} onClick={() => { setPendingDelete(menuTrack); setMenu(null); }}>
+            <Trash2 className="w-4 h-4 text-rose-500" />{lang === 'en' ? 'Delete' : 'Видалити'}
+          </button>
+        </div>,
+        document.body
+      )}
       {pendingDelete && createPortal(
         <Modal id="confirm-delete-track" role="alertdialog" width="md" layer="z-[100]" onClose={() => setPendingDelete(null)}>
-          <p className="text-base font-bold">{lang === 'en' ? 'Remove this track from the playlist?' : 'Видалити цей трек із плейліста?'}</p>
+          <p className="text-base font-bold">{lang === 'en' ? 'Delete this track?' : 'Видалити цей трек?'}</p>
           <p className="text-sm break-words">{displayName(pendingDelete)}</p>
-          <p className="text-xs text-ink-3">{lang === 'en' ? 'The file on the disk stays.' : 'Файл на диску залишиться.'}</p>
+          <div className="space-y-1.5 text-xs text-ink-3">
+            <p><b className="text-ink-2">{lang === 'en' ? 'From the playlist only' : 'Лише з плейліста'}</b>{lang === 'en' ? ' — the analysis, loops and tags are kept and come back when the file is added again.' : ' — розпізнавання, цикли й теги збережуться і повернуться, якщо додати файл знову.'}</p>
+            <p><b className="text-ink-2">{lang === 'en' ? 'All data' : 'Усі дані'}</b>{lang === 'en' ? ' — the analysis, separated parts, loops and tags are deleted.' : ' — розпізнавання, партії, цикли й теги буде стерто.'}</p>
+            <p>{lang === 'en' ? 'The audio file itself stays on the disk.' : 'Сам аудіофайл на диску залишиться.'}</p>
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
-            <button className={btn.neutral} onClick={() => setPendingDelete(null)}>
-              {lang === 'en' ? 'Cancel' : 'Скасувати'}
-            </button>
-            <button
-              id="btn-confirm-delete-track"
-              autoFocus
-              className={btn.danger}
-              onClick={() => { const id = pendingDelete.id; setPendingDelete(null); onRemoveTrack(id, { stopPropagation: () => {} } as React.MouseEvent); }}
-            >
-              {lang === 'en' ? 'Remove' : 'Видалити'}
-            </button>
+            <button className={btn.neutral} onClick={() => setPendingDelete(null)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
+            {[false, true].map((everything) => (
+              <button key={String(everything)} id={everything ? 'btn-delete-all-data' : 'btn-delete-from-playlist'} autoFocus={!everything}
+                className={everything ? btn.danger : btn.primary}
+                onClick={() => { const id = pendingDelete.id; setPendingDelete(null); onRemoveTrack(id, { stopPropagation: () => {} } as React.MouseEvent, everything); }}>
+                {everything ? (lang === 'en' ? 'Delete all data' : 'Видалити всі дані') : (lang === 'en' ? 'From the playlist only' : 'Лише з плейліста')}
+              </button>
+            ))}
           </div>
         </Modal>,
         document.body
@@ -350,13 +404,6 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
               <Tag className="icon-sm" />{lang === 'en' ? 'Tags' : 'Теги'}
             </button>
           )}
-          {playlist.length > 0 && (
-            <button type="button" id="btn-edit-playlist" aria-pressed={manage} onClick={() => setManage((v) => !v)}
-              title={lang === 'en' ? 'Order, tags and deleting of tracks' : 'Порядок, теги й видалення треків'}
-              className={`ml-auto inline-flex h-7 items-center rounded-full px-3 text-xs font-semibold cursor-pointer transition-colors ${manage ? 'bg-accent text-accent-on hover:bg-accent-hover' : 'text-ink-3 hover:bg-control hover:text-ink'}`}>
-              {manage ? (lang === 'en' ? 'Done' : 'Готово') : (lang === 'en' ? 'Manage' : 'Керувати')}
-            </button>
-          )}
         </div>
       )}
 
@@ -389,22 +436,23 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         ) : (
           visible.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-ink-3">{lang === 'en' ? 'Nothing found' : 'Нічого не знайдено'}</p>
-          ) : visible.map(({ item, index }) => {
+          ) : shown.map(({ item, index }) => {
             const isActive = item.id === activeTrackId;
-            const showLineBefore = !filtered && drag && drag.ins === index && drag.ins !== drag.from && drag.ins !== drag.from + 1;
-            const showLineAfter = !filtered && drag && index === base.length - 1 && drag.ins === base.length && drag.from !== base.length - 1;
             return (
-              <React.Fragment key={item.id}>
-              {showLineBefore && <div className="h-1 rounded-full bg-accent -my-1" />}
               <div
+                key={item.id}
                 ref={(el) => { itemRefs.current[item.id] = el; }}
                 id={`playlist-item-${item.id}`}
-                onClick={() => onSelectTrack(item)}
+                onClick={() => { if (!dragged.current) onSelectTrack(item); dragged.current = false; }}
+                onPointerDown={(e) => onCardDown(e, item.id, index)}
+                onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, id: item.id }); }}
+                onDragStart={(e) => e.preventDefault()}
+                style={{ touchAction: 'pan-y' }}
                 role="button"
                 tabIndex={0}
-                onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelectTrack(item); } }}
+                onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelectTrack(item); } else if (e.key === 'Delete') setPendingDelete(item); }}
                 className={`relative isolate overflow-hidden py-2 pr-2 pl-1 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
-                  drag?.id === item.id ? 'opacity-50 ' : ''}${isActive
+                  drag?.id === item.id ? 'opacity-40 !border-accent border-dashed ' : ''}${isActive
                     ? 'shadow-xs bg-control border-outline text-ink'
                     : 'bg-canvas/60 hover:bg-control/60 border-line hover:border-outline text-ink-2'
                 }`}
@@ -415,26 +463,9 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                       style={{ width: `${100 - Math.round(Math.max(0, bgProgress?.[item.id] ?? 0) * 100)}%` }} />
                   )}
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  {/* The gutter on the left is reserved in every tile, so nothing moves when the mode changes. It holds the three-dot drag handle
-                      (in the Edit mode) whose middle dot is the play / pause mark of the current track; outside the Edit mode, only the mark. */}
+                  {/* the gutter on the left is reserved in every tile: it holds the play / pause mark of the current track */}
                   <div className="w-3.5 shrink-0 self-stretch flex items-center justify-center">
-                    {manage && !filtered ? (
-                      <button
-                        type="button"
-                        className="relative flex flex-col items-center gap-[3px] cursor-grab after:absolute after:-inset-x-1.5 after:-inset-y-3 after:content-[''] active:cursor-grabbing touch-none rounded-md text-ink-3 hover:text-ink-2 transition-colors duration-150"
-                        title={lang === 'en' ? 'Drag to change the order' : 'Перетягніть, щоб змінити порядок'}
-                        aria-label={lang === 'en' ? 'Drag to change the order' : 'Перетягніть, щоб змінити порядок'}
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => onGripDown(e, item.id, index)}
-                        onPointerMove={onGripMove}
-                        onPointerUp={onGripUp}
-                        onPointerCancel={() => setDrag(null)}
-                      >
-                        <span className="block h-1 w-1 rounded-full bg-current" />
-                        {isActive ? <NowMark playing={isPlaying} lang={lang} /> : <span className="block h-1 w-1 rounded-full bg-current" />}
-                        <span className="block h-1 w-1 rounded-full bg-current" />
-                      </button>
-                    ) : isActive ? <NowMark playing={isPlaying} lang={lang} /> : null}
+                    {isActive ? <NowMark playing={isPlaying} lang={lang} /> : null}
                   </div>
                   {/* Play or active animated icon */}
                   {item.cover ? (
@@ -505,35 +536,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                   </button>
                 )}
 
-                {manage && hasTags && (
-                  <button
-                    type="button"
-                    id={`btn-track-tags-${item.id}`}
-                    onClick={(e) => { e.stopPropagation(); setTagItemId(item.id); }}
-                    className="p-2.5 sm:p-1.5 text-ink-3 hover:text-accent-text hover:bg-accent/10 rounded-lg transition-colors shrink-0 cursor-pointer"
-                    title={lang === 'en' ? 'Tags of the track' : 'Теги треку'}
-                    aria-label={lang === 'en' ? 'Tags of the track' : 'Теги треку'}
-                  >
-                    <Tag className="w-6 h-6" />
-                  </button>
-                )}
-
-                {/* Delete button (Edit mode only; it takes its place in the tile) */}
-                {manage && (
-                  <button
-                    type="button"
-                    id={`btn-remove-track-${item.id}`}
-                    onClick={(e) => { e.stopPropagation(); setPendingDelete(item); }}
-                    className="p-2.5 sm:p-1.5 rounded-lg transition-colors shrink-0 cursor-pointer text-ink-4 hover:text-rose-400 hover:bg-rose-950/30"
-                    title={t('deleteTrack')}
-                    aria-label={t('deleteTrack')}
-                  >
-                    <Trash2 className="w-6 h-6" />
-                  </button>
-                )}
               </div>
-              {showLineAfter && <div className="h-1 rounded-full bg-accent -my-1" />}
-              </React.Fragment>
             );
           })
         )}

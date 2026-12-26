@@ -726,6 +726,21 @@ int Player::bgAnalyzeStatus(const std::string& path, float* progress, std::strin
     if (err) *err = it->second.err;
     return it->second.state;
 }
+void Player::forgetSong(const std::string& path) {
+    bgAnalyzeCancel(path);
+#ifdef BEATCORE_WITH_ANALYSIS
+    auto& m = *impl_;
+    if (path.empty() || Impl::isPackPath(path) || fileSize(path) <= 0) return;   // without the file its names cannot be computed
+    const Impl::CacheNames n = m.cacheNamesFor(path);
+    // every cached file of a song carries the same "hash_size" part, under the old and the new naming
+    const std::string key = n.legacyBase.substr(n.legacyBase.find_last_of('/') + 1);
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(bcpath::make(m.cacheDir), ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().filename().u8string().find(reinterpret_cast<const decltype(it->path().filename().u8string())::value_type*>(key.c_str())) != std::string::npos) {
+            std::error_code gone; std::filesystem::remove_all(it->path(), gone);
+        }
+#endif
+}
 std::string Player::analysisInfoJson(const std::string& path, int mode) const {
     nlohmann::json j; j["found"] = false;
 #ifdef BEATCORE_WITH_ANALYSIS

@@ -10,6 +10,7 @@ import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates"
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
 import { bpmSpan } from "../utils/bpm";
 import { summarizeTrack } from "../utils/trackSummary";
+import { dropRemoved, keepRemoved, takeRemoved } from "./removedTracks";
 import { addedFromPack, errorText, msg } from "../utils/messages";
 
 // audio files, video files (only the sound of them is used) and BeatPack files
@@ -1167,13 +1168,20 @@ export function usePlayer() {
   }, []);
 
   const removeTrack = useCallback(
-    (id: string, e?: { stopPropagation: () => void }) => {
+    (id: string, e?: { stopPropagation: () => void }, everything = false) => {
       e?.stopPropagation();
+      const gone = playlistRef.current.find((p) => p.id === id);
       const rest = playlistRef.current.filter((p) => p.id !== id);
       setPlaylist(rest);
+      // the analysis in the queue is not needed any more
+      const job = bgJobs.current.get(id);
+      if (job !== undefined) { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...left } = m; return left; }); core.bgCancel(job).catch(() => {}); }
+      let unloaded: Promise<unknown> = Promise.resolve();
+      if (gone && !everything) keepRemoved(gone);
+      if (gone && everything) dropRemoved(gone.path);
       if (id === activeId) {
         core.pause().catch(() => {});
-        core.unload().catch(() => {});
+        unloaded = core.unload().catch(() => {});
         setSong(null);
         setSongReady(false);
         setLoops([]);
@@ -1186,8 +1194,10 @@ export function usePlayer() {
           setActiveId(null);
         }
       }
+      // all data: what the core computed goes too (not while another entry uses the same file); the audio file stays
+      if (gone && everything && !rest.some((p) => p.path === gone.path)) void unloaded.then(() => core.forgetSong(gone.path)).catch((err) => notify(errorText(err), "error"));
     },
-    [activeId, openTrack],
+    [activeId, openTrack, notify],
   );
 
   // ---- duplicates: a track that is already in the playlist (the same song) is not added silently ----
@@ -1326,6 +1336,8 @@ export function usePlayer() {
           addedAt: Date.now() + i,
         }));
       if (items.length === 0) return;
+      // a file that was taken off the playlist only comes back with its name, cover, loops and tags
+      items.forEach((it, i) => { const old = takeRemoved(it.path); if (old) items[i] = { ...old, id: it.id, addedAt: it.addedAt }; });
       void (async () => {
         const finalId = await integrateItems(items);
         const added = items.filter((it) => finalId.get(it.id) === it.id);

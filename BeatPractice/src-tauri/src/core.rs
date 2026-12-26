@@ -134,6 +134,7 @@ pub struct Core {
     pack_info: Option<unsafe extern "C" fn(P) -> *const c_char>,
     file_duration: Option<unsafe extern "C" fn(*const c_char) -> f64>,
     open_listen: Option<unsafe extern "C" fn(P, *const c_char) -> c_int>,
+    forget_song: Option<unsafe extern "C" fn(P, *const c_char)>,
     bg_cancel: Option<unsafe extern "C" fn(P, *const c_char)>,
     analysis_info: Option<unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char>,
     pack_save: Option<unsafe extern "C" fn(P, *const PackOpts) -> c_int>,
@@ -302,6 +303,7 @@ impl Core {
                 pack_info: opt_sym!(lib, "bc_pack_info", unsafe extern "C" fn(P) -> *const c_char),
                 file_duration: opt_sym!(lib, "bc_file_duration", unsafe extern "C" fn(*const c_char) -> f64),
                 open_listen: opt_sym!(lib, "bc_open_listen", unsafe extern "C" fn(P, *const c_char) -> c_int),
+                forget_song: opt_sym!(lib, "bc_forget_song", unsafe extern "C" fn(P, *const c_char)),
                 bg_cancel: opt_sym!(lib, "bc_bg_cancel", unsafe extern "C" fn(P, *const c_char)),
                 analysis_info: opt_sym!(lib, "bc_analysis_info", unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char),
                 pack_save: opt_sym!(lib, "bc_pack_save", unsafe extern "C" fn(P, *const PackOpts) -> c_int),
@@ -449,6 +451,10 @@ impl Core {
     /// The length of an audio file in seconds, 0 if it is not known without decoding (or the core is old).
     pub fn file_duration(&self, path: &str) -> f64 {
         match (self.file_duration, CString::new(path)) { (Some(f), Ok(c)) => unsafe { f(c.as_ptr()) }, _ => 0.0 }
+    }
+    /// Deletes what was computed for a song (never the audio file).
+    pub fn forget_song(&self, path: &str) {
+        if let (Some(f), Ok(c)) = (self.forget_song, CString::new(path)) { unsafe { f(self.p, c.as_ptr()) } }
     }
     /// Removes a song from the background analyses, waiting or running (nothing happens with an old core).
     pub fn bg_cancel(&self, path: &str) {

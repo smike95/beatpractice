@@ -63,6 +63,7 @@ int bc_click_beat(bc_player* h) { return h ? h->p.standaloneClickBeat() : -1; }
 void bc_set_low_memory(bc_player* h, int on) { if (h) h->p.setLowMemory(on != 0); }
 double bc_file_duration(const char* path) { return path ? beatcore::probeAudioDuration(path) : 0.0; }
 int bc_open_listen(bc_player* h, const char* path) { return h && path && h->p.openFile(path, false) ? 1 : 0; }
+void bc_forget_song(bc_player* h, const char* path) { if (h && path) h->p.forgetSong(path); }
 void bc_bg_cancel(bc_player* h, const char* path) { if (h && path) h->p.bgAnalyzeCancel(path); }
 const char* bc_analysis_info(bc_player* h, const char* path, int mode) { if (!h || !path) return "{\"found\":false}"; h->tmp = h->p.analysisInfoJson(path, mode); return h->tmp.c_str(); }
 const char* bc_pack_info(bc_player* h) { if (!h) return "{}"; h->tmp = h->p.packInfoJson(); return h->tmp.c_str(); }

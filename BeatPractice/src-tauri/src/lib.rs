@@ -377,6 +377,10 @@ struct PackOptionsIn {
 fn core_file_duration(state: State<AppState>, path: String) -> Result<f64, String> {
     with_core(&state, |c| c.file_duration(&path))
 }
+#[tauri::command(async)]
+fn core_forget_song(state: State<AppState>, path: String) -> Result<(), String> {
+    with_core(&state, |c| c.forget_song(&path))
+}
 #[tauri::command]
 fn core_bg_cancel(state: State<AppState>, path: String) -> Result<(), String> {
     with_core(&state, |c| c.bg_cancel(&path))
@@ -689,6 +693,7 @@ pub fn run() {
             core_abort_open,
             core_bg_status,
             core_bg_cancel,
+            core_forget_song,
             core_file_duration,
             core_analysis_info,
             core_unload,

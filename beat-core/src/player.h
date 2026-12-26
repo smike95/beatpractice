@@ -62,6 +62,8 @@ public:
     // Returns 1 when nothing has to be done (cached, or a .beatpack), 0 when queued / running, -1 when not supported
     // (no analysis in this build, or low-memory mode). Afterwards openFile() of that song takes about a second.
     int bgAnalyzeStart(const std::string& path);
+    // Deletes everything that was computed for this song (analysis, separated parts). The audio file itself is never touched.
+    void forgetSong(const std::string& path);
     // Takes a song out of the background analyses: a waiting one leaves the queue, a running one is stopped.
     void bgAnalyzeCancel(const std::string& path);
     // The beat map of a song that is already analysed, read from the cache by its path (the song is not opened):

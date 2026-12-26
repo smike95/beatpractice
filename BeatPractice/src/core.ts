@@ -160,6 +160,7 @@ export const core = {
   fileDuration: async (path: string): Promise<number> => {
     try { return Number(await invoke<number>("core_file_duration", { path })) || 0; } catch { return 0; }
   },
+  forgetSong: (path: string) => invoke<void>("core_forget_song", { path }),
   bgCancel: (path: string) => invoke<void>("core_bg_cancel", { path }),
   analysisInfo: async (path: string, mode: number): Promise<AnalysisInfo> => {
     try { return JSON.parse(await invoke<string>("core_analysis_info", { path, mode })) as AnalysisInfo; } catch { return { found: false }; }
