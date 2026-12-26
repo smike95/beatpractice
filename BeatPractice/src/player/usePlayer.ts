@@ -650,6 +650,19 @@ export function usePlayer() {
   openIdRef.current = activeId;
   useEffect(() => { setNotices((list) => list.filter((n) => !(n.kind === "success" && n.trackId === activeId))); }, [activeId]);
 
+  // the length is shown in the playlist at once, before any analysis: it is read from the file itself (not possible for video)
+  const lengthAsked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!init?.loaded) return;
+    for (const it of playlistRef.current) {
+      if (it.trackInfo.duration > 0 || lengthAsked.current.has(it.id)) continue;
+      lengthAsked.current.add(it.id);
+      void core.fileDuration(it.path).then((d) => {
+        if (d > 0) patchItem(it.id, (x) => (x.trackInfo.duration > 0 ? x : { ...x, trackInfo: { ...x.trackInfo, duration: d } }));
+      });
+    }
+  }, [init?.loaded, playlist.length, patchItem]);
+
   // open the remembered track once the core is available
   const autoOpened = useRef(false);
   useEffect(() => {

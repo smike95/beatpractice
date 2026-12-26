@@ -458,6 +458,8 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                           <span>•</span>
                           <span className="truncate">{item.trackInfo.meters && item.trackInfo.meters.length > 1 ? item.trackInfo.meters.join(', ') : item.trackInfo.timeSignature}</span>
                         </>
+                      ) : item.trackInfo.duration > 0 ? (
+                        <span>{formatDuration(item.trackInfo.duration)}</span>
                       ) : (
                         <span aria-hidden="true">&nbsp;</span>
                       )}
