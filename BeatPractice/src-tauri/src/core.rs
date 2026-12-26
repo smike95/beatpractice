@@ -133,6 +133,7 @@ pub struct Core {
     get_stem_peaks: Option<unsafe extern "C" fn(P, c_int, *mut c_float, c_int) -> c_int>,
     pack_info: Option<unsafe extern "C" fn(P) -> *const c_char>,
     file_duration: Option<unsafe extern "C" fn(*const c_char) -> f64>,
+    open_listen: Option<unsafe extern "C" fn(P, *const c_char) -> c_int>,
     bg_cancel: Option<unsafe extern "C" fn(P, *const c_char)>,
     analysis_info: Option<unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char>,
     pack_save: Option<unsafe extern "C" fn(P, *const PackOpts) -> c_int>,
@@ -300,6 +301,7 @@ impl Core {
                 get_stem_peaks: opt_sym!(lib, "bc_get_stem_peaks", unsafe extern "C" fn(P, c_int, *mut c_float, c_int) -> c_int),
                 pack_info: opt_sym!(lib, "bc_pack_info", unsafe extern "C" fn(P) -> *const c_char),
                 file_duration: opt_sym!(lib, "bc_file_duration", unsafe extern "C" fn(*const c_char) -> f64),
+                open_listen: opt_sym!(lib, "bc_open_listen", unsafe extern "C" fn(P, *const c_char) -> c_int),
                 bg_cancel: opt_sym!(lib, "bc_bg_cancel", unsafe extern "C" fn(P, *const c_char)),
                 analysis_info: opt_sym!(lib, "bc_analysis_info", unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char),
                 pack_save: opt_sym!(lib, "bc_pack_save", unsafe extern "C" fn(P, *const PackOpts) -> c_int),
@@ -326,6 +328,10 @@ impl Core {
             Ok(c) => unsafe { (self.open_file)(self.p, c.as_ptr()) != 0 },
             Err(_) => false,
         }
+    }
+    /// Opens a song without analysing it (an old core analyses it, as before).
+    pub fn open_listen(&self, path: &str) -> bool {
+        match (self.open_listen, CString::new(path)) { (Some(f), Ok(c)) => unsafe { f(self.p, c.as_ptr()) != 0 }, _ => self.open_file(path) }
     }
     pub fn unload(&self) { unsafe { (self.unload)(self.p) } }
     pub fn state(&self) -> i32 { unsafe { (self.state)(self.p) } }

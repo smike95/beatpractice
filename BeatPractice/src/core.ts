@@ -3,7 +3,7 @@ import { call } from "./platform";
 
 const invoke = <T,>(command: string, args: Record<string, unknown> = {}) => call<T>(command, args);
 
-export const BC = { IDLE: 0, DECODING: 1, ANALYZING: 2, READY: 3, ERROR: 4 } as const;
+export const BC = { IDLE: 0, DECODING: 1, ANALYZING: 2, READY: 3, ERROR: 4, LISTENING: 5 } as const;
 
 export interface InitInfo {
   loaded: boolean;
@@ -126,7 +126,7 @@ export interface SongData {
 export const core = {
   init: () => invoke<InitInfo>("core_init"),
   load: (dir: string) => invoke<void>("core_load", { dir }),
-  openFile: (path: string) => invoke<boolean>("core_open_file", { path }),
+  openFile: (path: string, listen = false) => invoke<boolean>("core_open_file", { path, listen }),
   /** 1 = nothing to do (already analysed), 0 = queued / running, -1 = not supported by this core */
   /** leaves the track that is being decoded / analysed, so that another one can be opened at once */
   abortOpen: () => invoke<void>("core_abort_open"),

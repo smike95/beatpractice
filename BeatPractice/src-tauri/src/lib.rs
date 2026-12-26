@@ -179,8 +179,8 @@ fn core_load(app: AppHandle, state: State<AppState>, dir: String) -> Result<(), 
 }
 
 #[tauri::command(async)]
-fn core_open_file(state: State<AppState>, path: String) -> Result<bool, String> {
-    with_core(&state, |c| c.open_file(&path))
+fn core_open_file(state: State<AppState>, path: String, listen: Option<bool>) -> Result<bool, String> {
+    with_core(&state, |c| if listen.unwrap_or(false) { c.open_listen(&path) } else { c.open_file(&path) })
 }
 
 /// Starts the analysis of another song in the background. 1 = nothing to do, 0 = started / queued, -1 = not supported.

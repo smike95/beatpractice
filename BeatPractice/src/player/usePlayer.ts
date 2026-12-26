@@ -226,6 +226,9 @@ export function usePlayer() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [song, setSong] = useState<SongData | null>(null);
   const [songReady, setSongReady] = useState(false);
+  const infoAsked = useRef(new Set<string>());                       // tracks whose cached analysis was already asked for
+  const [infoTick, setInfoTick] = useState(0);
+  const resumeAt = useRef<{ id: string; pos: number; playing: boolean } | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);   // the track on its way, until its data is on the screen
   const stored = useMemo(loadStored, []);
   const [playlist, setPlaylist] = useState<PlaylistItem[]>(stored.items);
@@ -495,15 +498,18 @@ export function usePlayer() {
       if (pumping.current) return;
       pumping.current = true;
       try {
-        for (;;) {
-          const list = playlistRef.current;
-          const next = list.find((p) => p.id === requestedId.current && wants(p)) ?? list.find(wants);   // the open track first, then the others one after another
-          if (!next) break;
-          await startRecognitionRef.current(next.id);
-          if (givenUp.has(next.id) && !playlistRef.current.some((p) => wants(p))) break;
-        }
+        const worker = async () => {
+          for (;;) {
+            const list = playlistRef.current;
+            const next = list.find((p) => p.id === requestedId.current && wants(p)) ?? list.find(wants);   // the open track first
+            if (!next) break;
+            await startRecognitionRef.current(next.id);
+            if (givenUp.has(next.id) && !playlistRef.current.some((p) => wants(p))) break;
+          }
+        };
+        await Promise.all([worker(), worker(), worker()]);   // three tracks at a time
       } finally { pumping.current = false; }
-    }, 1500);
+    }, 150);
     return () => clearTimeout(timer);
   }, [playlist.length, lookupKick]);   // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -534,7 +540,7 @@ export function usePlayer() {
       let attempt = 0;
       while (!opened && attempt < 12) {
         if (openGen.current !== gen) return;          // another track was chosen: that call takes over
-        opened = await core.openFile(item.path);
+        opened = await core.openFile(item.path, true);   // only for listening: the analysis is started by its own button
         if (opened) break;
         const s = await core.snapshot().catch(() => null);
         if (!(s && (s.state === BC.DECODING || s.state === BC.ANALYZING))) attempt++;
@@ -557,30 +563,6 @@ export function usePlayer() {
   // ---- analysis of another track in the background -------------------------------------------
   // While a track plays (or is still being opened) a newly chosen track is NOT opened: the core analyses it in the background,
   // the current track goes on, and the new one opens in about a second when the analysis is done.
-  const tryBackground = useCallback(async (item: PlaylistItem): Promise<boolean> => {
-    const cur = snapRef.current;
-    const busy = !!cur && (cur.state === BC.DECODING || cur.state === BC.ANALYZING);
-    const listening = !!cur && cur.state === BC.READY && cur.playing;
-    if (!requestedId.current || requestedId.current === item.id || !(busy || listening)) return false;
-    if (bgJobs.current.has(item.id)) return true;                    // already on its way
-    const r = await core.bgStart(item.path).catch(() => -1);
-    if (r === 1 && busy) {
-      // The chosen track is already analysed, but the core is busy with a track that was opened a moment ago: leave that one (it goes on
-      // in the background, the progress shows in the playlist) and open the chosen one at once.
-      const left = playlistRef.current.find((p) => p.id === requestedId.current);
-      await core.abortOpen().catch(() => {});
-      if (left && (await core.bgStart(left.path).catch(() => -1)) === 0) {
-        bgJobs.current.set(left.id, left.path);
-        setBgProgress((m) => ({ ...m, [left.id]: -1 }));
-      }
-      return false;
-    }
-    if (r !== 0) return false;                                       // 1: already analysed (open it now), -1: not supported
-    bgJobs.current.set(item.id, item.path);
-    void startRecognitionRef.current(item.id);                       // artist, title and cover are looked up meanwhile
-    setBgProgress((m) => ({ ...m, [item.id]: -1 }));
-    return true;
-  }, []);
 
   /** Stops the analysis of a track: a waiting or a running one in the background, or the one of the open track. */
   const cancelAnalysis = useCallback((id: string) => {
@@ -600,6 +582,23 @@ export function usePlayer() {
     core.bgCancel(path).catch(() => {});
   }, [notify]);
 
+  /** Puts tracks into the queue of analyses (one is analysed at a time, the music goes on). */
+  const analyseTracks = useCallback(async (ids: string[]) => {
+    for (const id of ids) {
+      const it = playlistRef.current.find((p) => p.id === id);
+      if (!it || bgJobs.current.has(id)) continue;
+      const r = await core.bgStart(it.path).catch(() => -1);
+      if (r === -1) { notify(msg("analyseFailed"), "error", id, displayName(it)); continue; }
+      if (r === 1) {                                        // analysed already: just show it
+        infoAsked.current.delete(id);
+        if (id === requestedId.current) void openTrack(it); else setInfoTick((n) => n + 1);
+        continue;
+      }
+      bgJobs.current.set(id, it.path);
+      setBgProgress((m) => ({ ...m, [id]: -1 }));
+    }
+  }, [notify, openTrack]);
+
   const bgActive = Object.keys(bgProgress).length > 0;
   useEffect(() => {
     if (!bgActive) return;
@@ -608,13 +607,21 @@ export function usePlayer() {
       for (const [id, path] of Array.from(bgJobs.current.entries())) {
         const st = await core.bgStatus(path).catch(() => null);
         if (stop || !st) return;
+        if (!bgJobs.current.has(id)) continue;   // an earlier, slower round has dealt with it
         const item = playlistRef.current.find((p) => p.id === id);
         const finish = () => { bgJobs.current.delete(id); infoAsked.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...rest } = m; return rest; }); };
-        if (requestedId.current === id || !item || st.state === 0) { finish(); continue; }   // opened meanwhile, removed, or forgotten by the core
+        const openHere = requestedId.current === id;
+        if (!item || st.state === 0 || (openHere && snapRef.current?.state === BC.READY)) { finish(); continue; }   // removed, forgotten by the core, or analysed already
         if (st.state === 4) { finish(); const why = errorText(st.error, "analysis");
           notify(`${msg("analyseFailed")}. ${why}`, "error", id, displayName(item));  continue; }
         if (st.state === 3) {
           finish();
+          // the track on the screen is opened again, now with its beat map, at the same place
+          if (openHere) {
+            resumeAt.current = { id, pos: snapRef.current?.position ?? 0, playing: !!snapRef.current?.playing };
+            void openTrack(item);
+            continue;
+          }
           // never switch tracks by itself: the person may be listening to (or about to play) another one
           notify(msg("analysed"), "success", id, displayName(item));
           continue;
@@ -628,7 +635,6 @@ export function usePlayer() {
   }, [bgActive, openTrack, notify]);
 
   // the playlist knows about analysed songs without opening them: their data is read from the cache of the core
-  const infoAsked = useRef(new Set<string>());
   const bgCount = Object.keys(bgProgress).length;
   useEffect(() => {
     if (!init?.loaded) return;
@@ -645,7 +651,7 @@ export function usePlayer() {
       }
     })();
     return () => { stop = true; };
-  }, [init?.loaded, playlist.length, bgCount, patchItem]);
+  }, [init?.loaded, playlist.length, bgCount, infoTick, patchItem]);
 
   openIdRef.current = activeId;
   useEffect(() => { setNotices((list) => list.filter((n) => !(n.kind === "success" && n.trackId === activeId))); }, [activeId]);
@@ -746,6 +752,12 @@ export function usePlayer() {
         }
         setSongReady(true);
         setOpeningId(null);
+        const back = resumeAt.current;
+        resumeAt.current = null;
+        if (back && back.id === id && back.pos > 0) {   // the analysis of the track that was being listened to has ended: go on from there
+          await core.seek(back.pos).catch(() => {});
+          if (back.playing) await core.play().catch(() => {});
+        }
         if (item && Date.now() - openStartedAt.current >= 1500) notify(msg(sNow.fromCache ? "decoded" : "analysed"), "success", id, displayName(item));
         // the first time a track is opened (the tempo is known now): look up artist, title and cover once; if it fails (no internet...), the pencil tries again
         const first = playlistRef.current.find((p) => p.id === id);
@@ -789,11 +801,24 @@ export function usePlayer() {
   const loading = snap?.state === BC.DECODING || snap?.state === BC.ANALYZING || (openingId !== null && openingId === activeId && !songReady && snap?.state !== BC.ERROR);
   // as soon as the sound is decoded the real waveform is there (the analysis still runs): it takes the place of the invented one
   useEffect(() => {
-    if (snap?.state !== BC.ANALYZING || peaksFor.current === openGen.current) return;
+    if ((snap?.state !== BC.ANALYZING && snap?.state !== BC.LISTENING) || peaksFor.current === openGen.current) return;
+    if (snapSeq.current < freshFrom.current) return;   // a snapshot of the previous track: its wave must not be taken for this one
     peaksFor.current = openGen.current;
     const gen = openGen.current;
-    core.peaks().then((pk) => { if (openGen.current === gen && pk.length) setLoadWave({ values: reducePeaks(pk), fake: false }); }).catch(() => {});
-  }, [snap?.state]);
+    core.peaks().then((pk) => {
+      if (openGen.current !== gen || !pk.length) return;
+      const values = reducePeaks(pk);
+      setLoadWave({ values, fake: false });
+      const id = requestedId.current, str = makePreviewString(pk);   // kept: the next time the real wave is there at once
+      if (id) patchItem(id, (it) => (it.wavePreview === str ? it : { ...it, wavePreview: str }));
+    }).catch(() => {});
+  }, [snap, openingId, patchItem]);
+  // a track that is only listened to: its length is known now (a video does not tell it from the file)
+  useEffect(() => {
+    if (snap?.state !== BC.LISTENING || snapSeq.current < freshFrom.current || !requestedId.current || !(snap.duration > 0)) return;
+    const d = snap.duration;
+    patchItem(requestedId.current, (x) => (x.trackInfo.duration > 0 ? x : { ...x, trackInfo: { ...x.trackInfo, duration: d } }));
+  }, [snap?.state, snap?.duration, patchItem]);
   const sections: TempoSection[] = useMemo(
     () => (song && snap ? computeSections(song.times, song.posInBar, song.barLength, snap.duration) : []),
     [song, snap?.duration], // eslint-disable-line react-hooks/exhaustive-deps
@@ -879,7 +904,7 @@ export function usePlayer() {
   const togglePlay = useCallback(async () => {
     if (!snap) return;
     // while the rhythm is still being analysed the original song can already be played: the same button, Space and media keys
-    if (snap.state === BC.ANALYZING) {
+    if (snap.state === BC.ANALYZING || snap.state === BC.LISTENING) {
       if (snap.duration > 0) await (snap.playing ? core.pause() : core.play());
       return;
     }
@@ -1111,16 +1136,14 @@ export function usePlayer() {
   );
 
   const selectTrack = useCallback(
-    (item: PlaylistItem, immediate = false) => {   // immediate: next / previous / end of track: switch now, no waiting in the background
-      if (item.id === activeId && songReady) return;
-      void (async () => {
-        if (!immediate && await tryBackground(item)) return;      // the current track goes on, the new one is analysed in the background
-        core.pause().catch(() => {});
-        setActiveId(item.id);
-        void openTrack(item);
-      })();
+    (item: PlaylistItem, _immediate = false) => {
+      if (item.id === activeId && (songReady || snapRef.current?.state === BC.LISTENING)) return;
+      core.pause().catch(() => {});
+      core.abortOpen().catch(() => {});   // a track that is still being decoded gives way at once
+      setActiveId(item.id);
+      void openTrack(item);
     },
-    [activeId, songReady, openTrack, tryBackground],
+    [activeId, songReady, openTrack],
   );
 
   /** Opens the track in the core again even if it is the active one (after the core was used for something else, e.g. the export of a library). */
@@ -1671,6 +1694,7 @@ export function usePlayer() {
     selectTrack,
     bgProgress,
     cancelAnalysis,
+    analyseTracks,
     // the open track is shown in the playlist like the ones in the background
     analysingId: snap?.state === BC.ANALYZING ? activeId : null,
     analysingProgress: snap?.progress ?? 0,

@@ -379,8 +379,24 @@ export default function App() {
   );
 
   // while loading: the status stands where the sections will be; the position of the original (playable during the analysis) where the minimap will be
-  const previewable = snap?.state === BC.ANALYZING && snap.duration > 0;
-  const loadingStatus = isLoadingAudio ? (
+  const listening = isLoadingAudio && snap?.state === BC.LISTENING;   // opened, not analysed
+  const previewable = (snap?.state === BC.ANALYZING || snap?.state === BC.LISTENING) && snap.duration > 0;
+  const openJob = activeTrackId ? player.bgProgress[activeTrackId] : undefined;
+  const loadingStatus = listening && activeTrackId ? (
+    openJob === undefined ? (
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+        <button type="button" id="btn-analyse-track" className={uiBtn.primary} onClick={() => void player.analyseTracks([activeTrackId])}>{lang === 'en' ? 'Analyse' : 'Розпізнати'}</button>
+        <span className="text-xs text-ink-3">{lang === 'en' ? 'Tempo, bars and loops appear after the analysis' : 'Темп, такти й цикли з’являться після розпізнавання'}</span>
+      </div>
+    ) : openJob < 0 ? (
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+        <span className="text-xs font-semibold text-accent-text">{lang === 'en' ? 'Waiting in the queue' : 'Чекає в черзі на розпізнавання'}</span>
+        <button type="button" className={uiBtn.secondary} onClick={() => player.cancelAnalysis(activeTrackId)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
+      </div>
+    ) : (
+      <AnalysisProgress lang={lang} phase="analysing" label={lang === 'en' ? 'Analysing the rhythm…' : 'Аналіз ритму…'} progress={openJob} />
+    )
+  ) : isLoadingAudio ? (
     <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : (lang === 'en' ? 'Preparing the track…' : 'Готую трек…')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
   ) : null;
   const previewSeek = previewable && snap ? (
@@ -421,6 +437,7 @@ export default function App() {
             playlist={playlist.map((it) => ({ ...it, trackInfo: { ...it.trackInfo, duration: it.trackInfo.duration / (it.speed > 0 ? it.speed : 1) } }))}
             activeTrackId={activeTrackId}
             isPlaying={isPlaying}
+            onAnalyse={(ids) => void player.analyseTracks(ids)}
             onCancelAnalysis={(id, running) => (running ? setStopAsk(id) : player.cancelAnalysis(id))}
             bgProgress={player.analysingId ? { ...player.bgProgress, [player.analysingId]: player.analysingProgress } : player.bgProgress}
             onSelectTrack={handleSelectTrackFromPlaylist}
@@ -658,7 +675,7 @@ export default function App() {
                 loadWave={player.loadWave}
                 loadingStatus={loadingStatus}
                 previewSeek={previewSeek}
-                loadProgress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
+                loadProgress={listening ? 1 : snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
                 duration={isLoadingAudio ? (track.duration || snap?.duration || 0) : track.duration}
                 position={currentTime}
                 playing={isPlaying}

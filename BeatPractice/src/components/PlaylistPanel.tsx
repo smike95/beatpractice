@@ -15,6 +15,7 @@ interface PlaylistPanelProps {
   activeTrackId: string | null;
   isPlaying: boolean;
   /** tracks being analysed in the background while another track plays: id -> 0..1 */
+  onAnalyse?: (ids: string[]) => void;       // starts the analysis of tracks that have none
   onCancelAnalysis?: (id: string, running: boolean) => void;   // stops the analysis of a track (a running one is asked about)
   bgProgress?: Record<string, number>;
   onSelectTrack: (item: PlaylistItem) => void;
@@ -72,12 +73,16 @@ const formatTotalDuration = (seconds: number): string => {
 /** The place of a waiting track in the queue of analyses (the entries are kept in the order they were added). */
 const queuePlace = (bg: Record<string, number>, id: string) => Object.keys(bg).filter((k) => bg[k] < 0).indexOf(id) + 1;
 
+/** Not analysed yet (a pack brings its analysis with it). */
+const canAnalyse = (it: PlaylistItem) => it.trackInfo.originalBpm <= 0 && !/\.beatpack$/i.test(it.path);
+
 export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   playlist,
   activeTrackId,
   isPlaying,
   bgProgress,
   onCancelAnalysis,
+  onAnalyse,
   onSelectTrack,
   onRemoveTrack,
   onOpenAddFiles,
@@ -319,6 +324,16 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         </button>
       </form>
 
+      {(() => {
+        const waiting = playlist.filter((it) => canAnalyse(it) && !(bgProgress && it.id in bgProgress));
+        if (!onAnalyse || waiting.length < 2) return null;
+        return (
+          <button type="button" id="btn-analyse-all" onClick={() => onAnalyse(waiting.map((it) => it.id))}
+            className="mt-2 mb-1 w-full shrink-0 rounded-lg border border-outline bg-control px-3 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer">
+            {lang === 'en' ? `Analyse all (${waiting.length})` : `Розпізнати всі (${waiting.length})`}
+          </button>
+        );
+      })()}
       {((hasTags && (playlist.length > 0 || allTags.length > 0)) || playlist.length > 0) && (
         <div className="mt-2 flex shrink-0 flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'en' ? 'Filter by tags' : 'Фільтр за тегами'}>
           {hasTags && allTags.map((tg) => (
@@ -473,6 +488,14 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     )}
                   </div>
                 </div>
+                {onAnalyse && canAnalyse(item) && !(bgProgress && item.id in bgProgress) && (
+                  <button type="button" id={`analyse-${item.id}`}
+                    onClick={(e) => { e.stopPropagation(); onAnalyse([item.id]); }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="relative z-20 shrink-0 rounded-lg border border-outline bg-control px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer">
+                    {lang === 'en' ? 'Analyse' : 'Розпізнати'}
+                  </button>
+                )}
                 {onCancelAnalysis && bgProgress && item.id in bgProgress && (
                   <button type="button" id={`cancel-analysis-${item.id}`}
                     onClick={(e) => { e.stopPropagation(); onCancelAnalysis(item.id, (bgProgress[item.id] ?? -1) >= 0); }}

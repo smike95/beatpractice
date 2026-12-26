@@ -48,7 +48,7 @@ struct Bridge::Impl {
         if (cmd == "core_init") return {{"loaded", true}, {"dir", modelDir}, {"error", nullptr}};
         if (cmd == "core_load") return nullptr;                       // the host decides where the models are; nothing to choose here
         if (cmd == "core_unload") { p.unload(); return nullptr; }
-        if (cmd == "core_open_file") return p.openFile(str("path"));
+        if (cmd == "core_open_file") return p.openFile(str("path"), !a.value("listen", false));
         if (cmd == "core_snapshot") return snapshot();
         if (cmd == "core_song_data") return songData();
         if (cmd == "core_click_set") { p.setStandaloneClick(boo("on"), num("bpm", 100), (int)num("beats", 4), boo("accent"), (float)num("volume", 1), (int)num("sound")); return nullptr; }

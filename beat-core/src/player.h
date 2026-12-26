@@ -13,7 +13,7 @@
 
 namespace beatcore {
 
-enum class PlayerState { Idle = 0, Decoding = 1, Analyzing = 2, Ready = 3, Error = 4 };
+enum class PlayerState { Idle = 0, Decoding = 1, Analyzing = 2, Ready = 3, Error = 4, Listening = 5 };   // Listening: the sound plays, the song is not analysed
 enum class StemState { None = 0, Running = 1, Ready = 2, Error = 3 };
 
 struct BeatInfo { int beatIndex = -1; int posInBar = 0; int barLength = 0; bool countingIn = false; };
@@ -54,7 +54,7 @@ public:
     Player(const std::string& modelDir, const std::string& cacheDir);
     ~Player();
 
-    bool openFile(const std::string& path);      // false if a file is still being processed
+    bool openFile(const std::string& path, bool analyse = true);   // analyse=false: a song without a cached analysis is only opened for listening      // false if a file is still being processed
     // Leaves the song that is being decoded / analysed (the player becomes Idle; whatever was done is thrown away). Used to open another
     // song at once; the abandoned one can be continued with bgAnalyzeStart(). No effect in any other state.
     void abortOpen();

@@ -25,7 +25,7 @@ async function itunes(term: string, signal: AbortSignal): Promise<CatalogTrack[]
   return (data?.results ?? []).map((x: any) => ({ artist: String(x.artistName ?? ""), title: String(x.trackName ?? ""), cover: String(x.artworkUrl100 ?? "").replace("100x100", "600x600") }));
 }
 
-async function deezer(term: string, signal: AbortSignal): Promise<CatalogTrack[]> {
+export async function deezer(term: string, signal: AbortSignal): Promise<CatalogTrack[]> {
   const r = await webFetch(`https://api.deezer.com/search?limit=25&q=${encodeURIComponent(term)}`, { signal });
   if (!r.ok) throw new Error("deezer " + r.status);
   const data: any = await r.json();
@@ -34,8 +34,8 @@ async function deezer(term: string, signal: AbortSignal): Promise<CatalogTrack[]
 }
 
 /** Both catalogues at once; `failed` = at least one did not answer. */
-export async function searchCatalogs(term: string, signal: AbortSignal): Promise<{ tracks: CatalogTrack[]; failed: boolean }> {
-  const got = await Promise.allSettled([itunes(term, signal), deezer(term, signal)]);
+export async function searchCatalogs(term: string, signal: AbortSignal, quick?: CatalogTrack[]): Promise<{ tracks: CatalogTrack[]; failed: boolean }> {
+  const got = await Promise.allSettled([itunes(term, signal), quick ? Promise.resolve(quick) : deezer(term, signal)]);   // what Deezer already answered is not asked again
   if (signal.aborted) throw new Error("aborted");
   return {
     tracks: got.flatMap((g) => (g.status === "fulfilled" ? g.value.filter((t) => t.artist && t.title) : [])),

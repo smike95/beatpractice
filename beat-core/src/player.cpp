@@ -567,6 +567,7 @@ struct Player::Impl {
         } catch (const std::exception& ex) { fail(std::string("Cannot open the pack: ") + ex.what()); }
     }
 
+    std::atomic<bool> listenOnly{false};
     void run(std::string path) {
         if (isPackPath(path)) return runPack(path);
 #ifndef BEATCORE_WITH_ANALYSIS
@@ -589,11 +590,11 @@ struct Player::Impl {
             const bool haveCache = act.load(cacheFile);          // known before decoding: a song that is already analysed needs no mono copy
             trace.mark("cache check");
             std::vector<float> stereo, mono;
-            if (haveCache) stereo = decodeAudioFile(path, 2, kEngineRate);
+            if (haveCache || listenOnly) stereo = decodeAudioFile(path, 2, kEngineRate);
             else decodeStereoAndMono(path, kEngineRate, kSampleRate, stereo, mono);   // stereo for playing and mono for the analysis at the same time (two threads)
             trace.mark("decode");
             if (abortOpen) throw OpenAborted();
-            if (stereo.size() < 2 * kEngineRate || (!haveCache && mono.empty())) {
+            if (stereo.size() < 2 * kEngineRate || (!haveCache && !listenOnly && mono.empty())) {
                 if (isVideoFilePath(path)) return fail("Cannot read the sound of this video file: it has no audio track, or this system has no codec for it (or it is shorter than 1 second).");
                 return fail("Cannot decode this file (or it is shorter than 1 second).");
             }
@@ -616,6 +617,11 @@ struct Player::Impl {
             trace.mark("engine and sound device");
 
             if (haveCache) { cached = true; }
+            else if (listenOnly) {                                      // not analysed: it can be listened to, nothing more
+                earlyPublished = false;
+                prog = 1.f; state = (int)PlayerState::Listening;
+                return;
+            }
             else {
                 state = (int)PlayerState::Analyzing;
                 FgWait fgw(fgWaiting);                                           // the background analyses step aside (and give the network back at once)
@@ -664,12 +670,13 @@ Player::~Player() {
     delete m.engine.exchange(nullptr);
 }
 
-bool Player::openFile(const std::string& path) {
+bool Player::openFile(const std::string& path, bool analyse) {
     auto& m = *impl_; int s = m.state.load();
     if (s == (int)PlayerState::Decoding || s == (int)PlayerState::Analyzing) return false;
     m.stemsStopAndJoin();
     if (m.worker.joinable()) m.worker.join();
     m.state = (int)PlayerState::Decoding;
+    m.listenOnly = !analyse;
     m.worker = std::thread([this, path] { impl_->run(path); });
     return true;
 }

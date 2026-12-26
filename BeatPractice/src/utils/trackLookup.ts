@@ -12,7 +12,7 @@
  * Privacy: only the cleaned artist and title go to the internet, never the file or its path; the switch is in Settings.
  */
 
-import { searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
+import { deezer, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
 export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean }   // cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
@@ -316,7 +316,15 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         if (old && !old.cover && rec.catalog) old.cover = rec.catalog;
         if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra, matched, titleOnly, cover: rec.catalog ?? old?.cover });
       };
-    for (const query of queries) {
+    // Deezer answers in a moment and has no queue: when it is sure, nobody waits for MusicBrainz
+    let quick: CatalogTrack[] | undefined;
+    try {
+      quick = await deezer(free(input), signal);
+      for (const t of quick) consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
+    } catch { if (signal.aborted) throw new Error("aborted"); }
+    const soon = Array.from(good.values()).sort((a, b) => b.score - a.score);
+    const enough = (opts.maxCovers ?? 1) <= 1 && !!soon[0] && !!soon[0].cover && isSure(soon[0], soon[1]);
+    for (const query of enough ? [] : queries) {
       let data: any;
       try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
       catch (e) { if (signal.aborted) throw e; completed = false; netError = String((e as Error)?.message ?? e); continue; }   // try the next question
@@ -328,13 +336,13 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     let catalogTracks: CatalogTrack[] | null = null;
     const catalogs = async () => {
       if (catalogTracks) return;
-      const got = await searchCatalogs(free(input), signal);
+      const got = await searchCatalogs(free(input), signal, quick);
       catalogTracks = got.tracks;
       if (got.failed) completed = false;
       for (const t of got.tracks) consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
     };
     const first = order();
-    if (!first.length || !isSure(first[0], first[1])) await catalogs();
+    if (!enough && (!first.length || !isSure(first[0], first[1]))) await catalogs();
     const ranked = order();
     if (!ranked.length) return { result: null, completed, reason: completed ? "none" : "net", detail: netError };
     const best = ranked[0];
@@ -349,6 +357,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         const c = await tryImage(url, signal);
         if (c && !covers.includes(c)) { covers.push(c); opts.onCover?.(c, covers); }
       };
+      if (enough) await take(ranked[0]?.cover);
       for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
       for (const m of ranked) await take(m.cover);
       // MusicBrainz knew the song but has no picture of it: the catalogues may have one
