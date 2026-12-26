@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BC } from './core';
-import { PlaylistPanel } from './components/PlaylistPanel';
+import { PlaylistPanel, formatDuration } from './components/PlaylistPanel';
 import { BeatPracticeLogo } from './components/BeatPracticeLogo';
 import { CoverPlaceholder } from './components/CoverPlaceholder';
 import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
@@ -784,7 +784,15 @@ export default function App() {
           const it = player.playlist.find((p) => p.id === id);
           if (!it) return {};
           const i = it.trackInfo;
-          return { cover: it.cover, detail: i.originalBpm > 0 ? `${formatBpmRange(i.bpmMin, i.bpmMax, i.originalBpmExact ?? i.originalBpm)} • ${i.meters && i.meters.length > 1 ? i.meters.join(', ') : i.timeSignature}` : undefined };
+          // the same line as on the tile of the playlist
+          return {
+            cover: it.cover,
+            data: i.originalBpm > 0 ? {
+              duration: formatDuration(i.duration / (it.speed > 0 ? it.speed : 1)),
+              bpm: formatBpmRange(i.bpmMin, i.bpmMax, i.originalBpmExact ?? i.originalBpm),
+              meter: i.meters && i.meters.length > 1 ? i.meters.join(', ') : i.timeSignature,
+            } : undefined,
+          };
         }}
         onAction={(n) => { const it = player.playlist.find((p) => p.id === n.trackId); if (it) player.selectTrack(it, true); }}
         onClose={player.dismissNotice}

@@ -11,17 +11,19 @@ export interface Notice { id: number; title?: string; text: string; kind: Notice
 const HIDE_MS = 8000;   // the same for every kind
 
 /** What a message shows about its track (read when drawn: the cover and the tempo may arrive a moment later). */
-export interface NoticeTrack { cover?: string; detail?: string }
+export interface NoticeTrack { cover?: string; data?: { duration: string; bpm: string; meter: string } }
 
 type ToastProps = {
   lang: "uk" | "en"; actionLabel?: string; onAction?: (n: Notice) => void; openTrackId?: string | null;
   trackInfo?: (trackId: string) => NoticeTrack; onClose: (id: number) => void;
 };
 
-const BADGE: Record<NoticeKind, string> = {
-  success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-500",
-  info: "border-amber-500/40 bg-amber-500/10 text-amber-500",
-  error: "border-rose-500/40 bg-rose-500/10 text-rose-500",
+/** The colour of the word, of the frame and of the glow around a message, so that it stands out of the page. */
+const WORD: Record<NoticeKind, string> = { success: "text-emerald-500", info: "text-amber-500", error: "text-rose-500" };
+const FRAME: Record<NoticeKind, string> = {
+  success: "border-2 border-emerald-500 shadow-[0_0_22px_rgba(16,185,129,0.45)]",
+  info: "border-2 border-amber-500 shadow-[0_0_22px_rgba(245,158,11,0.45)]",
+  error: "border-2 border-rose-500 shadow-[0_0_22px_rgba(244,63,94,0.45)]",
 };
 
 /** "3 треки", "5 треків": the Ukrainian forms after a number. */
@@ -75,19 +77,14 @@ export function Toasts(props: ToastProps & { notices: Notice[] }) {
       {n > 1 && !open && (
         <div className="pt-3">
           <div className="relative">
-            {n > 2 && <span aria-hidden="true" className="absolute inset-x-6 -top-3 h-6 rounded-xl border border-line bg-surface" />}
-            <span aria-hidden="true" className="absolute inset-x-3 -top-1.5 h-6 rounded-xl border border-line bg-surface" />
+            {n > 2 && <span aria-hidden="true" className="absolute inset-x-6 -top-3 h-6 rounded-xl border border-outline bg-surface" />}
+            <span aria-hidden="true" className="absolute inset-x-3 -top-1.5 h-6 rounded-xl border border-outline bg-surface" />
             <div className="relative"><Card notice={newest} compact {...rest} /></div>
           </div>
-          <div className="mx-2 rounded-b-xl border border-t-0 border-line bg-surface shadow-lg">
-            <button type="button" onClick={() => setOpen(true)} className="flex w-full items-center justify-between gap-2 border-b border-line px-4 py-2 text-left text-xs text-ink-3 hover:bg-control cursor-pointer">
-              <span>{more}</span><ChevronDown className="w-4 h-4 shrink-0" />
-            </button>
-            <div className="flex items-center justify-between gap-2 px-3 py-2">
-              <span className="rounded-full border border-line bg-control px-3 py-1 text-xs text-ink-3">{en ? `${n} notifications` : `${n} ${plural(n, "сповіщення", "сповіщення", "сповіщень")}`}</span>
-              <button type="button" className={small} onClick={() => setOpen(true)}>{en ? `View all (${n})` : `Переглянути всі (${n})`}</button>
-            </div>
-          </div>
+          <button type="button" onClick={() => setOpen(true)}
+            className="mx-2 flex w-[calc(100%-1rem)] items-center justify-between gap-2 rounded-b-xl border border-t-0 border-outline bg-surface px-4 py-2 text-left text-xs font-semibold text-ink-2 shadow-lg hover:bg-control cursor-pointer">
+            <span>{more}</span><ChevronDown className="w-4 h-4 shrink-0" />
+          </button>
         </div>
       )}
     </div>
@@ -101,19 +98,13 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
   const err = notice.kind === "error";
   const done = notice.kind === "success";
   const track = notice.trackId ? trackInfo?.(notice.trackId) : undefined;
-  const badge = done ? (notice.text === msg("analysed") ? (en ? "Track recognised" : "Розпізнано трек") : notice.text)
-    : err ? (en ? "Error" : "Помилка") : (en ? "Note" : "До відома");
+  const word = done ? notice.text : err ? (en ? "Error" : "Помилка") : (en ? "Note" : "До відома");
   const canOpen = done && !!actionLabel && !!onAction && !!notice.trackId && notice.trackId !== openTrackId;
-  const line = !done ? notice.text : compact ? notice.text : [track?.detail, canOpen ? (en ? "Ready to open" : "Готово до відкриття") : ""].filter(Boolean).join(" • ");
   return (
-    <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"} className="rounded-xl border border-line bg-surface p-3 text-sm shadow-lg">
+    <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"} className={`rounded-xl bg-surface p-3 text-sm ${FRAME[notice.kind]}`}>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          {!compact && (
-            <span className={`mb-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide ${BADGE[notice.kind]}`}>
-              <span className="h-1.5 w-1.5 rounded-full bg-current" />{badge}
-            </span>
-          )}
+          <p className={`mb-2 text-xs font-bold ${WORD[notice.kind]}`}>{word}</p>
           <div className="flex items-center gap-3">
             {notice.title && (
               <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-control text-ink-3">
@@ -122,7 +113,12 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
             )}
             <div className="min-w-0">
               {notice.title && <p className="break-words font-bold text-ink">{notice.title}</p>}
-              {line && <p className="break-words text-xs text-ink-3">{line}</p>}
+              {!done && <p className="break-words text-xs text-ink-2">{notice.text}</p>}
+              {done && track?.data && (
+                <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+                  <span>{track.data.duration}</span><span>•</span><span className="font-semibold">{track.data.bpm}</span><span>•</span><span>{track.data.meter}</span>
+                </p>
+              )}
             </div>
           </div>
         </div>

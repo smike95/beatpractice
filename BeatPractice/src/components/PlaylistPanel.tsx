@@ -51,7 +51,7 @@ const NowMark: React.FC<{ playing: boolean; lang: Language }> = ({ playing, lang
   return <span role="img" aria-label={label} title={label} className="flex h-[11px] w-[11px] shrink-0 items-center justify-center text-accent-text"><Icon className="icon-mark" fill="currentColor" strokeWidth={0} /></span>;
 };
 
-const formatDuration = (seconds: number): string => {
+export const formatDuration = (seconds: number): string => {
   if (isNaN(seconds) || seconds <= 0) return '0:00';
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
@@ -388,17 +388,15 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelectTrack(item); } }}
-                className={`relative py-2 pr-2 pl-1 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
+                className={`relative isolate overflow-hidden py-2 pr-2 pl-1 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
                   drag?.id === item.id ? 'opacity-50 ' : ''}${isActive
                     ? 'shadow-xs bg-control border-outline text-ink'
                     : 'bg-canvas/60 hover:bg-control/60 border-line hover:border-outline text-ink-2'
                 }`}
               >
-                  {/* a track analysed in the background: how far it is, as a thin line at the bottom of its tile */}
+                  {/* a track analysed in the background: its tile fills up with a light colour as the analysis goes */}
                   {!isActive && bgProgress && (bgProgress[item.id] ?? -1) >= 0 && (
-                    <span aria-hidden="true" className="pointer-events-none absolute inset-x-2 bottom-0 h-[3px] overflow-hidden rounded-full">
-                      <span className="block h-full rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${Math.round(bgProgress[item.id] * 100)}%` }} />
-                    </span>
+                    <span aria-hidden="true" data-analysis-fill className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-emerald-500/25 transition-[width] duration-500" style={{ width: `${Math.round(bgProgress[item.id] * 100)}%` }} />
                   )}
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   {/* The gutter on the left is reserved in every tile, so nothing moves when the mode changes. It holds the three-dot drag handle
