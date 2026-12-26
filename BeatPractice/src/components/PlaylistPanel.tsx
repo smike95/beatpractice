@@ -394,9 +394,10 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     : 'bg-canvas/60 hover:bg-control/60 border-line hover:border-outline text-ink-2'
                 }`}
               >
-                  {/* a track analysed in the background: its tile fills up with a light colour as the analysis goes */}
-                  {!isActive && bgProgress && (bgProgress[item.id] ?? -1) >= 0 && (
-                    <span aria-hidden="true" data-analysis-fill className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-emerald-500/25 transition-[width] duration-500" style={{ width: `${Math.round(bgProgress[item.id] * 100)}%` }} />
+                  {/* a track that is not analysed yet is faded; while it is analysed the normal look spreads over the tile from the left */}
+                  {item.trackInfo.originalBpm <= 0 && (
+                    <span aria-hidden="true" data-analysis-veil className="pointer-events-none absolute inset-y-0 right-0 z-10 bg-surface/60 transition-[width] duration-500"
+                      style={{ width: `${100 - Math.round(Math.max(0, bgProgress?.[item.id] ?? 0) * 100)}%` }} />
                   )}
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   {/* The gutter on the left is reserved in every tile, so nothing moves when the mode changes. It holds the three-dot drag handle
@@ -474,7 +475,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                   <button type="button" id={`cancel-analysis-${item.id}`}
                     onClick={(e) => { e.stopPropagation(); onCancelAnalysis(item.id, (bgProgress[item.id] ?? -1) >= 0); }}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="shrink-0 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-ink-3 hover:bg-control hover:text-ink cursor-pointer">
+                    className="relative z-20 shrink-0 rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-semibold text-ink-3 hover:bg-control hover:text-ink cursor-pointer">
                     {lang === 'en' ? 'Cancel' : 'Скасувати'}
                   </button>
                 )}
