@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { PlaylistItem, PlaylistTag } from '../types';
-import { ChevronRight, Pause, Pin, PinOff, Plus, Search, Trash2, Music, Play, Tag, X } from 'lucide-react';
+import { ChevronRight, Pin, PinOff, Plus, Search, Trash2, Music, Tag, X } from 'lucide-react';
 import { CoverPlaceholder } from './CoverPlaceholder';
 import { Language, translations } from '../i18n';
 import { displayName } from '../player/usePlayer';
@@ -45,12 +45,6 @@ interface PlaylistPanelProps {
   /** save the playlist or a tag as one library file (desktop) */
 }
 
-/** The small mark of the current track: play while it sounds, pause while it is paused. */
-const NowMark: React.FC<{ playing: boolean; lang: Language }> = ({ playing, lang }) => {
-  const label = playing ? (lang === 'en' ? 'Playing' : 'Грає') : (lang === 'en' ? 'Paused' : 'Пауза');
-  const Icon = playing ? Play : Pause;
-  return <span role="img" aria-label={label} title={label} className="flex h-[11px] w-[11px] shrink-0 items-center justify-center text-accent-text"><Icon className="icon-mark" fill="currentColor" strokeWidth={0} /></span>;
-};
 
 export const formatDuration = (seconds: number): string => {
   if (isNaN(seconds) || seconds <= 0) return '0:00';
@@ -298,15 +292,14 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         <div className="shrink-0 pb-2 text-center text-[11px] font-black leading-[1.05] tracking-tight text-ink pointer-events-none select-none" data-tauri-drag-region aria-label="BeatPractice">
           Beat<br />Practice
         </div>
-        {/* the list is as wide as the whole strip (the strip's own padding is taken back), so the mark to the left of a cover is not cut off by the scrolling */}
+        {/* the list is as wide as the whole strip (the strip's own padding is taken back), so the light around the open track is not cut off */}
         <div className="-mx-3 flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto py-1" style={{ width: 'calc(100% + 1.5rem)' }}>
           {base.map((item) => {
             const isActive = item.id === activeTrackId;
             return (
-              <button key={item.id} type="button" onClick={() => onSelectTrack(item)} title={displayName(item)} aria-label={displayName(item)} className="relative shrink-0 rounded-lg cursor-pointer">
+              <button key={item.id} type="button" onClick={() => onSelectTrack(item)} title={displayName(item)} aria-label={displayName(item)} aria-current={isActive ? 'true' : undefined}
+                className={`relative shrink-0 rounded-xl p-1 cursor-pointer ${isActive ? 'my-2 bg-accent/20 shadow-[0_0_14px_rgb(var(--accent)/0.65)]' : ''}`}>
                 {coverOf(item, isActive, 'w-10 h-10')}
-                {/* the same place as in the open playlist: to the left of the cover, the play triangle points at it */}
-                {isActive && <span className="absolute right-full top-1/2 mr-[3px] -translate-y-1/2"><NowMark playing={isPlaying} lang={lang} /></span>}
               </button>
             );
           })}
