@@ -3,7 +3,21 @@
  * They do not allow requests from a web page, so inside the app the request goes through the HTTP plugin of Tauri
  * (only to the addresses listed in src-tauri/capabilities).
  */
-export interface CatalogTrack { artist: string; title: string; cover: string }
+export interface CatalogTrack { artist: string; title: string; cover: string; rank: number; year: number }
+
+/**
+ * How good the picture of a release is likely to be for a song, the lower the better: 0 the artist's own album, 1 an EP,
+ * 2 a single, 3 and more a remix / live / karaoke edition or a compilation (their covers are not what people know the song by).
+ */
+export function coverRank(album: string, albumArtist: string, title: string): number {
+  const a = album.toLowerCase().trim(), t = title.toLowerCase().trim();
+  let rank = 0;
+  if (/\bvarious\b|різні|разные/i.test(albumArtist) || /greatest hits|\bbest\b|\bhits\b|collection|anthology|essential|ultimate|compilation|soundtrack|\bnow\b.*\d|playlist|\bvol\.? ?\d|збірк|сборник|лучш/i.test(a)) rank += 6;
+  if (/karaoke|tribute|remix|\blive\b|instrumental|acoustic/i.test(a + " " + t)) rank += 3;
+  if (/[-–(\[]\s*ep[)\]]?$/.test(a)) rank += 1;
+  else if (/[-–(\[]\s*single[)\]]?$/.test(a) || a === t) rank += 2;
+  return rank;
+}
 
 export async function webFetch(url: string, init: { signal: AbortSignal }): Promise<Response> {
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
@@ -22,7 +36,11 @@ async function itunes(term: string, signal: AbortSignal): Promise<CatalogTrack[]
   const r = await webFetch(`https://itunes.apple.com/search?media=music&entity=song&limit=25&country=UA&term=${encodeURIComponent(term)}`, { signal });
   if (!r.ok) throw new Error("itunes " + r.status);
   const data: any = await r.json();
-  return (data?.results ?? []).map((x: any) => ({ artist: String(x.artistName ?? ""), title: String(x.trackName ?? ""), cover: String(x.artworkUrl100 ?? "").replace("100x100", "600x600") }));
+  return (data?.results ?? []).map((x: any) => ({
+    artist: String(x.artistName ?? ""), title: String(x.trackName ?? ""), cover: String(x.artworkUrl100 ?? "").replace("100x100", "600x600"),
+    rank: coverRank(String(x.collectionName ?? ""), String(x.collectionArtistName ?? ""), String(x.trackName ?? "")),
+    year: Number(String(x.releaseDate ?? "").slice(0, 4)) || 9999,
+  }));
 }
 
 export async function deezer(term: string, signal: AbortSignal): Promise<CatalogTrack[]> {
@@ -30,7 +48,10 @@ export async function deezer(term: string, signal: AbortSignal): Promise<Catalog
   if (!r.ok) throw new Error("deezer " + r.status);
   const data: any = await r.json();
   if (data?.error) throw new Error("deezer " + data.error.message);
-  return (data?.data ?? []).map((x: any) => ({ artist: String(x.artist?.name ?? ""), title: String(x.title ?? ""), cover: String(x.album?.cover_big ?? "") }));
+  return (data?.data ?? []).map((x: any) => ({
+    artist: String(x.artist?.name ?? ""), title: String(x.title ?? ""), cover: String(x.album?.cover_big ?? ""),
+    rank: coverRank(String(x.album?.title ?? ""), "", String(x.title ?? "")), year: 9999,   // Deezer's search does not tell the year
+  }));
 }
 
 /** Both catalogues at once; `failed` = at least one did not answer. */

@@ -316,14 +316,35 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         if (old && !old.cover && rec.catalog) old.cover = rec.catalog;
         if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra, matched, titleOnly, cover: rec.catalog ?? old?.cover });
       };
-    // Deezer answers in a moment and has no queue: when it is sure, nobody waits for MusicBrainz
+    // every picture the catalogues offer for a song (by artist + title), to choose the best one from
+    const art = new Map<string, { url: string; rank: number; year: number }[]>();
+    const keyOf = (m: { credit: string; rec: any }) => latin(norm(m.credit + " " + m.rec.title));
+    const fromCatalog = (t: CatalogTrack) => {
+      consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
+      const key = latin(norm(t.artist + " " + t.title));
+      if (t.cover) art.set(key, [...(art.get(key) ?? []), { url: t.cover, rank: t.rank, year: t.year }]);
+    };
+    const artOf = (m: { credit: string; rec: any }) => [...(art.get(keyOf(m)) ?? [])].sort((a, b) => a.rank - b.rank || a.year - b.year);
+    let catalogTracks: CatalogTrack[] | null = null;
     let quick: CatalogTrack[] | undefined;
+    const catalogs = async () => {
+      if (catalogTracks) return;
+      const got = await searchCatalogs(free(input), signal, quick);
+      catalogTracks = got.tracks;
+      if (got.failed) completed = false;
+      for (const t of got.tracks) fromCatalog(t);
+    };
+    const order = () => Array.from(good.values()).sort((a, b) => b.score - a.score).slice(0, 4);
+    const auto = (opts.maxCovers ?? 1) <= 1;
+    // Deezer answers in a moment and has no queue: when it is sure, nobody waits for MusicBrainz
     try {
       quick = await deezer(free(input), signal);
-      for (const t of quick) consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
+      for (const t of quick) fromCatalog(t);
     } catch { if (signal.aborted) throw new Error("aborted"); }
-    const soon = Array.from(good.values()).sort((a, b) => b.score - a.score);
-    const enough = (opts.maxCovers ?? 1) <= 1 && !!soon[0] && !!soon[0].cover && isSure(soon[0], soon[1]);
+    let soon = order();
+    let enough = auto && !!soon[0] && isSure(soon[0], soon[1]);
+    // sure about the song, but Deezer has only a compilation or nothing: the other catalogue is asked for the album's picture
+    if (enough && !(artOf(soon[0])[0]?.rank === 0)) { await catalogs(); soon = order(); enough = !!soon[0] && isSure(soon[0], soon[1]) && artOf(soon[0]).length > 0; }
     for (const query of enough ? [] : queries) {
       let data: any;
       try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
@@ -331,16 +352,6 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       for (const rec of (Array.isArray(data?.recordings) ? data.recordings : [])) consider(rec);
       if (good.size >= 1) break;   // this question already answered
     }
-    const order = () => Array.from(good.values()).sort((a, b) => b.score - a.score).slice(0, 4);
-    // nothing sure in MusicBrainz: two more catalogues
-    let catalogTracks: CatalogTrack[] | null = null;
-    const catalogs = async () => {
-      if (catalogTracks) return;
-      const got = await searchCatalogs(free(input), signal, quick);
-      catalogTracks = got.tracks;
-      if (got.failed) completed = false;
-      for (const t of got.tracks) consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
-    };
     const first = order();
     if (!enough && (!first.length || !isSure(first[0], first[1]))) await catalogs();
     const ranked = order();
@@ -357,11 +368,16 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         const c = await tryImage(url, signal);
         if (c && !covers.includes(c)) { covers.push(c); opts.onCover?.(c, covers); }
       };
-      if (enough) await take(ranked[0]?.cover);
-      for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
-      for (const m of ranked) await take(m.cover);
+      // a person who chooses is shown what every source has
+      if (!auto) await catalogs();
+      const pictures = artOf(best);
+      // the artist's own albums, EPs and singles first; then the Cover Art Archive; compilations and remixes last
+      for (const p of pictures.filter((p) => p.rank < 3).slice(0, auto ? undefined : 4)) await take(p.url);
+      if (!enough) for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
       // MusicBrainz knew the song but has no picture of it: the catalogues may have one
-      if (!covers.length && !catalogTracks) { await catalogs(); for (const m of order()) if (latin(norm(m.credit + " " + m.rec.title)) === latin(norm(best.credit + " " + best.rec.title))) await take(m.cover); }
+      if (!covers.length) await catalogs();
+      for (const p of artOf(best)) await take(p.url);
+      for (const m of ranked) await take(artOf(m)[0]?.url);
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result
     return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure }, completed };
   } catch { completed = false; /* silent by design */ }
