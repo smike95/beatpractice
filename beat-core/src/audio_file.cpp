@@ -37,6 +37,21 @@ bool isVideoFilePath(const std::string& path) {
     return ext == "mp4" || ext == "m4v" || ext == "mov";
 }
 
+double probeAudioDuration(const std::string& path) {
+    ma_decoder dec;
+#ifdef _WIN32
+    const bool opened = ma_decoder_init_file_w(bcpath::make(path).c_str(), nullptr, &dec) == MA_SUCCESS;
+#else
+    const bool opened = ma_decoder_init_file(path.c_str(), nullptr, &dec) == MA_SUCCESS;
+#endif
+    if (!opened) return 0.0;
+    ma_uint64 frames = 0;
+    const bool ok = ma_decoder_get_length_in_pcm_frames(&dec, &frames) == MA_SUCCESS && dec.outputSampleRate > 0;
+    const double seconds = ok ? (double)frames / (double)dec.outputSampleRate : 0.0;
+    ma_decoder_uninit(&dec);
+    return seconds;
+}
+
 std::vector<float> decodeAudioFile(const std::string& path, int channels, int sampleRate) {
     ma_decoder_config dc = ma_decoder_config_init(ma_format_f32, (ma_uint32)channels, (ma_uint32)sampleRate);
     ma_decoder dec;

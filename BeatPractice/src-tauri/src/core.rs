@@ -132,6 +132,7 @@ pub struct Core {
     stem_peak_count: Option<unsafe extern "C" fn(P) -> c_int>,
     get_stem_peaks: Option<unsafe extern "C" fn(P, c_int, *mut c_float, c_int) -> c_int>,
     pack_info: Option<unsafe extern "C" fn(P) -> *const c_char>,
+    file_duration: Option<unsafe extern "C" fn(*const c_char) -> f64>,
     bg_cancel: Option<unsafe extern "C" fn(P, *const c_char)>,
     analysis_info: Option<unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char>,
     pack_save: Option<unsafe extern "C" fn(P, *const PackOpts) -> c_int>,
@@ -298,6 +299,7 @@ impl Core {
                 stem_peak_count: opt_sym!(lib, "bc_stem_peak_count", unsafe extern "C" fn(P) -> c_int),
                 get_stem_peaks: opt_sym!(lib, "bc_get_stem_peaks", unsafe extern "C" fn(P, c_int, *mut c_float, c_int) -> c_int),
                 pack_info: opt_sym!(lib, "bc_pack_info", unsafe extern "C" fn(P) -> *const c_char),
+                file_duration: opt_sym!(lib, "bc_file_duration", unsafe extern "C" fn(*const c_char) -> f64),
                 bg_cancel: opt_sym!(lib, "bc_bg_cancel", unsafe extern "C" fn(P, *const c_char)),
                 analysis_info: opt_sym!(lib, "bc_analysis_info", unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char),
                 pack_save: opt_sym!(lib, "bc_pack_save", unsafe extern "C" fn(P, *const PackOpts) -> c_int),
@@ -438,6 +440,10 @@ impl Core {
     /// Position in the bar of the last click of that metronome, -1 when it is off.
     pub fn click_beat(&self) -> i32 { self.click_beat.map(|f| unsafe { f(self.p) }).unwrap_or(-1) }
     pub fn has_packs(&self) -> bool { self.pack_info.is_some() && self.pack_save.is_some() }
+    /// The length of an audio file in seconds, 0 if it is not known without decoding (or the core is old).
+    pub fn file_duration(&self, path: &str) -> f64 {
+        match (self.file_duration, CString::new(path)) { (Some(f), Ok(c)) => unsafe { f(c.as_ptr()) }, _ => 0.0 }
+    }
     /// Removes a song from the background analyses, waiting or running (nothing happens with an old core).
     pub fn bg_cancel(&self, path: &str) {
         if let (Some(f), Ok(c)) = (self.bg_cancel, CString::new(path)) { unsafe { f(self.p, c.as_ptr()) } }

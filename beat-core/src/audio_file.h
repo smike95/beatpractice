@@ -13,4 +13,7 @@ void decodeStereoAndMono(const std::string& path, int stereoRate, int monoRate, 
 
 // true for the extensions of video files that are accepted (only their sound is used)
 bool isVideoFilePath(const std::string& path);
+
+// The length of an audio file in seconds without decoding the sound into memory; 0 if miniaudio cannot tell (video files).
+double probeAudioDuration(const std::string& path);
 }
