@@ -147,9 +147,11 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       // counted from the heights of the other tiles, not from where they are now: the moving gap must not push the target back and forth
       let top = list.getBoundingClientRect().top - list.scrollTop, n = 0;
       for (const it of others) {
-        const h = itemRefs.current[it.id]?.offsetHeight ?? box.height;
-        if (y > top + h / 2) n++;
-        top += h + 8;
+        const tile = itemRefs.current[it.id];
+        const h = tile?.offsetHeight ?? box.height;
+        const extra = it.id === activeTrackId && tile ? Math.max(0, parseFloat(getComputedStyle(tile).marginBottom) - 8) * 2 : 0;
+        if (y > top + extra / 2 + h / 2) n++;
+        top += h + 8 + extra;
       }
       return n;
     };
@@ -416,7 +418,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       )}
 
       {/* Track List */}
-      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto mt-3 pr-1 space-y-2">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto mt-3 -mx-2 px-2 py-1 space-y-2">
         {playlist.length === 0 ? (
           <div
             onClick={onOpenAddFiles}
@@ -451,9 +453,10 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelectTrack(item); } else if (e.key === 'Delete') setPendingDelete(item); }}
-                className={`relative isolate overflow-hidden py-2 pr-2 pl-1 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
+                aria-current={isActive ? 'true' : undefined}
+                className={`relative isolate overflow-hidden p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
                   drag?.id === item.id ? 'opacity-40 !border-accent border-dashed ' : ''}${isActive
-                    ? 'shadow-xs bg-control border-outline text-ink'
+                    ? '!my-4 first:!mt-2 border-accent/50 bg-accent/10 text-ink shadow-[0_0_14px_rgb(var(--accent)/0.35)]'
                     : 'bg-canvas/60 hover:bg-control/60 border-line hover:border-outline text-ink-2'
                 }`}
               >
@@ -463,10 +466,6 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                       style={{ width: `${100 - Math.round(Math.max(0, bgProgress?.[item.id] ?? 0) * 100)}%` }} />
                   )}
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  {/* the gutter on the left is reserved in every tile: it holds the play / pause mark of the current track */}
-                  <div className="w-3.5 shrink-0 self-stretch flex items-center justify-center">
-                    {isActive ? <NowMark playing={isPlaying} lang={lang} /> : null}
-                  </div>
                   {/* Play or active animated icon */}
                   {item.cover ? (
                     <img src={item.cover} alt="" className={`w-10 h-10 rounded-md object-cover shrink-0 ${isActive ? 'ring-2 ring-accent' : ''}`} />
