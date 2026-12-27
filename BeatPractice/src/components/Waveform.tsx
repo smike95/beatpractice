@@ -381,6 +381,10 @@ export function Waveform(props: Props) {
       ctx.fillStyle = colors.dim;
       if (x0 > 0) ctx.fillRect(0, RULER_H, x0, MAIN_H - RULER_H);
       if (x1 < w) ctx.fillRect(x1, RULER_H, w - x1, MAIN_H - RULER_H);
+    }
+    // the sound first: the tints and the outlines of the loops lie over it
+    paintWave(ctx, w, RULER_H, MAIN_H - RULER_H, t0, t1, colors.wave);
+    if (act) {
       ctx.fillStyle = loopColor(activeLoop ?? 0, isDark).fillStrong;
       ctx.fillRect(xOf(act.start), RULER_H, Math.max(1, xOf(act.end) - xOf(act.start)), MAIN_H - RULER_H);
     }
@@ -407,8 +411,6 @@ export function Waveform(props: Props) {
       ctx.fillRect(xOf(a), RULER_H, 2, MAIN_H - RULER_H);
       ctx.fillRect(xOf(b) - 2, RULER_H, 2, MAIN_H - RULER_H);
     }
-
-    paintWave(ctx, w, RULER_H, MAIN_H - RULER_H, t0, t1, colors.wave);
 
     // beats (thin) – only when there is enough room
     const times = song.times;
@@ -553,6 +555,7 @@ export function Waveform(props: Props) {
     if (!ctx || !song || duration <= 0) return;
     const w = miniW;
     const xOf = (t: number) => (t / duration) * w;
+    paintWave(ctx, w, 0, MINI_H, 0, duration, colors.waveDone);
     if (loop.active) {
       ctx.fillStyle = colors.loop;
       ctx.fillRect(xOf(loop.start), 0, Math.max(3, xOf(loop.end) - xOf(loop.start)), MINI_H);
@@ -560,7 +563,6 @@ export function Waveform(props: Props) {
       ctx.fillRect(xOf(loop.start), 0, 2, MINI_H);
       ctx.fillRect(xOf(loop.end) - 2, 0, 2, MINI_H);
     }
-    paintWave(ctx, w, 0, MINI_H, 0, duration, colors.waveDone);
     if (zoom > 1) {
       ctx.strokeStyle = colors.loopEdge;
       ctx.lineWidth = 1.5;
