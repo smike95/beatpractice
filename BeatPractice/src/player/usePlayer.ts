@@ -1154,6 +1154,11 @@ export function usePlayer() {
 
   const jumpBar = useCallback(
     (dir: -1 | 1) => {
+      // not analysed yet: there are no bars, so the step is 5 seconds
+      if (!ready && snap && (snap.state === BC.LISTENING || snap.state === BC.ANALYZING)) {
+        seek(Math.min(Math.max(0, snap.duration - 0.1), snap.position + 5 * dir));
+        return;
+      }
       if (!ready || !snap || barTimes.length === 0) return;
       const pos = snap.position;
       const minBound = loop.active ? loop.start : 0;

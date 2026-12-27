@@ -289,7 +289,7 @@ export default function App() {
 
   const isDark = themeMode === 'dark' || (themeMode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
-  // Keyboard: Space = play/pause, ←/→ = previous/next bar
+  // Keyboard: Space = play/pause, ←/→ = previous/next bar (5 seconds while the track is not analysed)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;

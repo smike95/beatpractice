@@ -912,11 +912,10 @@ export function Waveform(props: Props) {
             </div>
           ))}
       </div>
-      {zoom > 1 && (
-        <div ref={scrollRef} onScroll={onScrollbar} className="overflow-x-auto overflow-y-hidden -mt-2" style={{ height: 18 }}>
-          <div style={{ width: `${zoom * 100}%`, height: 1 }} />
-        </div>
-      )}
+      {/* always in its place, so that nothing moves when the zoom changes; at ×1 there is nothing to scroll */}
+      <div id="wave-scrollbar" ref={scrollRef} onScroll={onScrollbar} className="overflow-x-scroll overflow-y-hidden -mt-2" style={{ height: 18 }}>
+        <div style={{ width: `${Math.max(1, zoom) * 100}%`, height: 1 }} />
+      </div>
       <div className="flex flex-wrap items-center justify-end gap-2 -mt-1">
         <InfoTip label={L("Підказка", "Hint")}>
           {L("Клік по хвилі – перемотати. Протягніть по хвилі, щоб задати цикл по тактах.", "Click on the waveform to seek. Drag across it to set a bar loop.")}
