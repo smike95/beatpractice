@@ -22,29 +22,43 @@ export function makeWaveShape(bands: number[]): WaveShape | null {
   return { bands, lo: at(0.02) * 0.5, hi: Math.max(at(0.99), at(0.02) * 0.5 + 1e-6), count };
 }
 
-/** Draws [tStart, tEnd) into a strip of width w, around the middle of [y0, y0 + h]. `scale(i)` lowers a piece (parts that are switched off). */
+/**
+ * Draws [tStart, tEnd) into a strip of width w, around the middle of [y0, y0 + h]. `scale(i)` lowers a piece (parts that are switched off).
+ *
+ * The columns stand on a FIXED grid of the song, in whole device pixels: a column holds the same pieces of sound wherever the window is,
+ * so a scrolling waveform only moves and does not flicker. A horizontal shift set on the context (ctx.translate) is taken into the window.
+ */
 export function drawWave(ctx: CanvasRenderingContext2D, shape: WaveShape, shades: [string, string, string], w: number, y0: number, h: number,
   tStart: number, tEnd: number, scale?: (i: number) => number) {
-  if (tEnd <= tStart) return;
+  if (tEnd <= tStart || w <= 0) return;
   const { bands, lo, hi, count } = shape;
-  const mid = y0 + h / 2, half = h / 2 - 1;
-  for (let x = 0; x < w; x++) {
-    const i0 = Math.max(0, Math.floor((tStart + ((tEnd - tStart) * x) / w) * 100));
-    const i1 = Math.max(i0 + 1, Math.floor((tStart + ((tEnd - tStart) * (x + 1)) / w) * 100));
+  const m0 = ctx.getTransform();
+  const dpr = m0.a || 1;
+  const pps = (w * dpr) / (tEnd - tStart);                     // device pixels per second of the song
+  const offset = Math.round((tStart - m0.e / pps) * pps);      // the left edge of the canvas on the grid
+  const col = Math.max(1, Math.round(dpr));                    // width of a column
+  const mid = Math.round((y0 + h / 2) * dpr), half = h / 2 - 1;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const last = Math.ceil((offset + w * dpr) / col);
+  for (let c = Math.floor(offset / col); c < last; c++) {
+    const i0 = Math.max(0, Math.floor(((c * col) / pps) * 100));
+    const i1 = Math.max(i0 + 1, Math.floor((((c + 1) * col) / pps) * 100));
     let l = 0, m = 0, t = 0, n = 0;
     for (let i = i0; i < i1 && i < count; i++, n++) {
       const g = scale ? scale(i) ** 2 : 1;
       l += g * bands[3 * i] ** 2; m += g * bands[3 * i + 1] ** 2; t += g * bands[3 * i + 2] ** 2;
     }
-    if (!n) continue;
+    if (!n || c < 0) continue;
     const rms = Math.sqrt((l + m + t) / n);
     const level = rms < 1e-4 ? 0 : 0.04 + 0.96 * Math.min(1, Math.max(0, (rms - lo) / (hi - lo))) ** 1.6;
     const a = Math.max(0.5, level * half);
     // the shares of the three; the high ones are quiet by nature and are given more room to be seen
     const sl = Math.sqrt(l), sm = Math.sqrt(m), st = Math.sqrt(t) * 2.5, all = sl + sm + st || 1;
     const inner = (a * sl) / all, middle = inner + (a * sm) / all;
-    ctx.fillStyle = shades[2]; ctx.fillRect(x, mid - a, 1, a * 2);
-    ctx.fillStyle = shades[1]; ctx.fillRect(x, mid - middle, 1, middle * 2);
-    ctx.fillStyle = shades[0]; ctx.fillRect(x, mid - inner, 1, inner * 2);
+    const x = c * col - offset;
+    const bar = (v: number, shade: string) => { const p = Math.round(v * dpr); if (p > 0) { ctx.fillStyle = shade; ctx.fillRect(x, mid - p, col, p * 2); } };
+    bar(a, shades[2]); bar(middle, shades[1]); bar(inner, shades[0]);
   }
+  ctx.restore();
 }

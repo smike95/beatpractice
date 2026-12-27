@@ -391,16 +391,24 @@ struct Player::Impl {
         bgSet(path, 4, 0.f, "This version of the program has no analysis.");
 #endif
     }
-    ma_context ctx; bool ctxInit = false; ma_device dev; bool devInit = false;
+    ma_context ctx; bool ctxInit = false; ma_device dev; std::atomic<bool> devInit{false};
+    // The sound device does not always survive the sleep of a computer (a closed lid): it stops asking for sound, and with it the position
+    // and the metronome stand still. A watchdog opens it again; the engine (song, position, playing) is not touched.
+    std::mutex devMu;                              // guards opening and closing of the device
+    std::condition_variable devCv;
+    std::thread devWatch;
+    bool devQuit = false, devWanted = false;       // under devMu
+    std::atomic<long long> lastAudioMs{0};         // when the device asked for sound the last time
+    static long long steadyMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
     static void callback(ma_device* d, void* out, const void*, ma_uint32 frames) {
         auto* self = (Impl*)d->pUserData;
+        self->lastAudioMs.store(steadyMs(), std::memory_order_relaxed);
         PlaybackEngine* e = self->engine.load();
         if (e) e->render((float*)out, (int)frames); else std::fill((float*)out, (float*)out + 2 * frames, 0.f);
     }
 
-    bool startDevice() {
-        if (devInit) return true;
+    bool openDeviceLocked() {
         ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
         cfg.playback.format = ma_format_f32; cfg.playback.channels = 2; cfg.sampleRate = kEngineRate;
         cfg.dataCallback = callback; cfg.pUserData = this; cfg.performanceProfile = ma_performance_profile_low_latency;
@@ -410,9 +418,46 @@ struct Player::Impl {
             if (ma_context_init(nb, 1, nullptr, &ctx) != MA_SUCCESS) return false;
             ctxInit = true; pc = &ctx;
         }
-        if (ma_device_init(pc, &cfg, &dev) != MA_SUCCESS) return false;
+        if (ma_device_init(pc, &cfg, &dev) != MA_SUCCESS) { closeDeviceLocked(); return false; }
         devInit = true;
+        lastAudioMs = steadyMs();                       // a new device gets its time before it is judged
         return ma_device_start(&dev) == MA_SUCCESS;
+    }
+    void closeDeviceLocked() {
+        if (devInit) { ma_device_uninit(&dev); devInit = false; }
+        if (ctxInit) { ma_context_uninit(&ctx); ctxInit = false; }
+    }
+
+    void watchDevice() {
+        using Wall = std::chrono::system_clock;          // goes on while the computer sleeps
+        std::unique_lock<std::mutex> l(devMu);
+        auto before = Wall::now();
+        while (!devQuit) {
+            devCv.wait_for(l, std::chrono::milliseconds(500));
+            if (devQuit) break;
+            const auto now = Wall::now();
+            const bool woke = now - before > std::chrono::seconds(5);   // this thread did not run for long: the computer slept
+            before = now;
+            if (!devWanted) continue;
+            if (!woke && devInit && steadyMs() - lastAudioMs.load() < 1500) continue;
+            closeDeviceLocked();
+            openDeviceLocked();                          // if it fails (the device is not back yet) the next round tries again
+        }
+    }
+
+    bool startDevice() {
+        std::lock_guard<std::mutex> l(devMu);
+        if (devInit) return true;
+        const bool ok = openDeviceLocked();
+        if (ok) { devWanted = true; if (!devWatch.joinable()) devWatch = std::thread([this] { watchDevice(); }); }
+        return ok;
+    }
+    void shutDevice() {
+        { std::lock_guard<std::mutex> l(devMu); devQuit = true; }
+        devCv.notify_all();
+        if (devWatch.joinable()) devWatch.join();
+        std::lock_guard<std::mutex> l(devMu);
+        closeDeviceLocked();
     }
 
     // The 6-part model (drums, bass, other, vocals, guitar, piano) is preferred; the 4-part model is the fallback.
@@ -665,8 +710,7 @@ Player::~Player() {
     m.stemsStopAndJoin();
     if (m.worker.joinable()) m.worker.join();
     m.bgStopAndJoin();
-    if (m.devInit) { ma_device_uninit(&m.dev); }
-    if (m.ctxInit) ma_context_uninit(&m.ctx);
+    m.shutDevice();
     delete m.engine.exchange(nullptr);
 }
 

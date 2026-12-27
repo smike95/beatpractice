@@ -58,6 +58,7 @@ export function MetronomeStrip(props: {
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  const countInOnly = !enabled && props.countInBars > 0;   // the metronome is off, but the count-in will still click
   return (
     <div ref={box} className="relative">
       <div id="quick-metronome-strip" className="flex h-12 items-center gap-3 rounded-xl border border-line bg-canvas px-3 select-none">
@@ -71,10 +72,10 @@ export function MetronomeStrip(props: {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-haspopup="dialog"
-          title={L("Налаштування метронома", "Metronome settings")}
+          title={countInOnly ? L("Налаштування метронома: відлік увімкнено", "Metronome settings: the count-in is on") : L("Налаштування метронома", "Metronome settings")}
           aria-label={L("Налаштування метронома", "Metronome settings")}
           className={`ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border cursor-pointer transition-colors duration-150 ${
-            open ? "seg-on border-transparent" : "border-outline bg-control text-ink-2 hover:bg-control-hover"
+            open ? "seg-on border-transparent" : countInOnly ? "border-transparent bg-accent text-accent-on hover:bg-accent-hover" : "border-outline bg-control text-ink-2 hover:bg-control-hover"
           }`}
         >
           <SlidersHorizontal className="h-5 w-5" />

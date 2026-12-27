@@ -1,6 +1,6 @@
 import { drawWave, makeWaveShape, waveShades } from "../utils/waveShape";
 import { InfoTip } from "./ui/InfoTip";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { WaveFill } from "./WaveFill";
 import { SmoothHeight } from "./ui/SmoothHeight";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Pencil, Power, Trash2 } from "lucide-react";
@@ -17,7 +17,7 @@ interface Props {
   bands?: number[] | null;          // low / middle / high loudness for every peak: the detailed picture
   song: SongData | null;
   loading?: boolean;                 // the track is being loaded: the place of the waveform shows the bars appearing
-  loadProgress?: number | null;      // 0..1 when known (the analysis), null while the file is only being read
+  analysisProgress?: number | null;  // 0..1 while this track is being analysed: a see-through fill over the waveform
   loadWave?: { values: number[]; fake: boolean } | null;   // the picture that is drawn while loading
   loadingStatus?: React.ReactNode;   // the message and the percent, in the place of the sections
   previewSeek?: React.ReactNode;     // while the original can already be played: its position bar, in the place of the minimap
@@ -137,9 +137,12 @@ export function Waveform(props: Props) {
   const { bands = null } = props;
   const shape = useMemo(() => (bands ? makeWaveShape(bands) : null), [bands]);
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
-  const { stemPeaks, stemGains, loading = false, loadProgress = null, loadWave = null, loadingStatus = null, previewSeek = null } = props;
+  const { stemPeaks, stemGains, loading = false, analysisProgress = null, loadWave = null, loadingStatus = null, previewSeek = null } = props;
   const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
+  // A track that is not analysed yet (or whose analysis has just ended) has no beats, but its sound is read: it is drawn, zoomed
+  // and followed like any other, only without bars.
+  const view = useMemo<SongData | null>(() => song ?? (shape ? { peaks: [], times: [], posInBar: [], barLength: [] } as unknown as SongData : null), [song, shape]);
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
 
   const [zoom, setZoom] = useState(1);
@@ -235,7 +238,7 @@ export function Waveform(props: Props) {
   // Ctrl + mouse wheel over the waveform zooms (in steps of the zoom buttons) around the mouse pointer.
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
   wheelRef.current = (e: WheelEvent) => {
-    if (!e.ctrlKey || !song || duration <= 0) return;
+    if (!e.ctrlKey || !view || duration <= 0) return;
     e.preventDefault();
     const now = performance.now();
     if (now - lastWheelZoom.current < 120) return;
@@ -305,9 +308,9 @@ export function Waveform(props: Props) {
 
   // the waveform itself; with some parts switched off the whole song stays faintly behind what is heard
   const paintWave = (ctx: CanvasRenderingContext2D, w: number, y0: number, h: number, a: number, b: number, plain: string) => {
-    if (!song) return;
+    if (!view) return;
     if (!shape) {
-      drawPeaks(ctx, song.peaks, w, y0, h, a, b, livePeaks ? colors.waveDim : plain);
+      drawPeaks(ctx, view.peaks, w, y0, h, a, b, livePeaks ? colors.waveDim : plain);
       if (livePeaks) drawPeaks(ctx, livePeaks, w, y0, h, a, b, colors.waveLive);
       return;
     }
@@ -316,7 +319,7 @@ export function Waveform(props: Props) {
     if (livePeaks) ctx.globalAlpha = 0.25;
     drawWave(ctx, shape, shades, w, y0, h, a, b);
     ctx.restore();
-    if (livePeaks) drawWave(ctx, shape, shades, w, y0, h, a, b, (i) => (song.peaks[i] > 1e-6 ? (livePeaks[i] ?? 0) / song.peaks[i] : 0));
+    if (livePeaks) drawWave(ctx, shape, shades, w, y0, h, a, b, (i) => (view.peaks[i] > 1e-6 ? (livePeaks[i] ?? 0) / view.peaks[i] : 0));
   };
 
 
@@ -354,14 +357,14 @@ export function Waveform(props: Props) {
   };
 
   // ---- main waveform ------------------------------------------------------------------------
-  useEffect(() => {
+  useLayoutEffect(() => {
     // read once per change of the look, not once per frame (it makes the browser work out the styles)
     const rulerBase = getComputedStyle(document.documentElement).getPropertyValue("--c-canvas").trim() || "28 28 30";
     const draw = (p: number) => {
     const cv = mainRef.current;
     if (!cv || mainW <= 0) return;
     const ctx = prepCanvas(cv, mainW, MAIN_H);
-    if (!ctx || !song || duration <= 0) return;
+    if (!ctx || !view || duration <= 0) return;
     const w = mainW;
     const t0 = startFor(p);
     const t1 = t0 + viewDur;
@@ -413,11 +416,11 @@ export function Waveform(props: Props) {
     }
 
     // beats (thin) – only when there is enough room
-    const times = song.times;
+    const times = view.times;
     const pxPerBeat = times.length > 1 ? (w / viewDur) * (duration / times.length) : 0;
     const first = Math.max(0, lastLE(times, t0));
     for (let i = first; i < times.length && times[i] <= t1; i++) {
-      if (song.posInBar[i] === 1) continue;
+      if (view.posInBar[i] === 1) continue;
       if (pxPerBeat < 7) break;
       const x = Math.round(xOf(times[i]));
       ctx.fillStyle = colors.beat;
@@ -544,15 +547,15 @@ export function Waveform(props: Props) {
     draw(playing ? smoothRef.current : position);
     return () => { if (drawMainFn.current === draw) drawMainFn.current = null; };
     // while playing the frame loop draws; the reports of the position do not redraw (only a change of anything else does)
-  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing, shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing, shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- minimap --------------------------------------------------------------------------------
-  useEffect(() => {
+  useLayoutEffect(() => {
     const draw = (p: number) => {
     const cv = miniRef.current;
     if (!cv || miniW <= 0) return;
     const ctx = prepCanvas(cv, miniW, MINI_H);
-    if (!ctx || !song || duration <= 0) return;
+    if (!ctx || !view || duration <= 0) return;
     const w = miniW;
     const xOf = (t: number) => (t / duration) * w;
     paintWave(ctx, w, 0, MINI_H, 0, duration, colors.waveDone);
@@ -574,7 +577,7 @@ export function Waveform(props: Props) {
     drawMiniFn.current = draw;
     draw(playing ? smoothRef.current : position);
     return () => { if (drawMiniFn.current === draw) drawMiniFn.current = null; };
-  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, zoom, miniW, loop, colors, livePeaks, playing, shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, zoom, miniW, loop, colors, livePeaks, playing, shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- mouse on the main waveform --------------------------------------------------------------
   const dragRef = useRef<{ x0: number; t0: number; moved: boolean } | null>(null);
@@ -804,7 +807,7 @@ export function Waveform(props: Props) {
           <span className="font-mono">{totalBars ? `${barsText(totalBars, lang)} (${fmt(duration / sp)})` : ""}</span>
         </div>
         <div ref={miniBox} className="relative rounded-lg overflow-hidden bg-canvas border border-line">
-          {!song && previewSeek && <div className="absolute inset-0 flex items-center px-3">{previewSeek}</div>}
+          {!view && previewSeek && <div className="absolute inset-0 flex items-center px-3">{previewSeek}</div>}
           <canvas
             ref={miniRef}
             style={{ width: "100%", height: MINI_H, display: "block", cursor: "pointer" }}
@@ -884,7 +887,7 @@ export function Waveform(props: Props) {
             </div>
           );
         })}
-        {song && zoom > 1 && !follow && (
+        {view && zoom > 1 && !follow && (
           <button
             onClick={() => setFollow(true)}
             title={L("Повернутися до поточної позиції й стежити за нею", "Jump back to the current position and follow it")}
@@ -894,11 +897,14 @@ export function Waveform(props: Props) {
             {L("Стежити", "Follow")}
           </button>
         )}
-        {!song && (loading
+        {analysisProgress !== null && (
+          <div id="wave-analysis-fill" role="progressbar" aria-label={L("Розпізнавання треку", "Analysing the track")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(analysisProgress * 100)}
+            className="absolute left-0 bottom-0 pointer-events-none transition-[width] duration-500 ease-linear"
+            style={{ top: RULER_H, width: `${Math.max(0, Math.min(1, analysisProgress)) * 100}%`, background: `rgb(${accent} / 0.22)` }} />
+        )}
+        {!view && (loading
           ? (
-            <>
-              <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} progress={loadProgress} top={RULER_H} shape={loadProgress === 1 ? shape : null} isDark={isDark} label={L("Завантаження треку", "Loading the track")} />
-            </>
+            <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} top={RULER_H} isDark={isDark} label={L("Завантаження треку", "Loading the track")} />
           )
           : (
             <div className="absolute inset-0 flex items-center justify-center text-xs text-ink-4">
@@ -918,13 +924,13 @@ export function Waveform(props: Props) {
         <div className="flex shrink-0 h-8 items-center gap-1 bg-canvas border border-line rounded-lg px-1 select-none">
           <button
             className="h-6 w-6 flex items-center justify-center rounded-md text-ink-2 hover:text-ink hover:bg-control-hover cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            disabled={!song || zoom <= 1} onClick={() => zoomStep(-1)}
+            disabled={!view || zoom <= 1} onClick={() => zoomStep(-1)}
             title={L("Зменшити масштаб (Ctrl + колесо вниз)", "Zoom out (Ctrl + wheel down)")} aria-label={L("Зменшити масштаб", "Zoom out")}
           ><ZoomOut className="icon-sm" /></button>
           <span className="text-xs text-ink-3 mx-0.5 whitespace-nowrap">{L("Масштаб", "Zoom")} <strong className="font-mono text-ink inline-block w-9 text-left">×{zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}</strong></span>
           {PRESET_ZOOMS.map((z) => (
             <button
-              key={z} disabled={!song} onClick={() => changeZoom(z)}
+              key={z} disabled={!view} onClick={() => changeZoom(z)}
               className={`h-6 min-w-[2.25rem] px-1.5 inline-flex items-center justify-center text-xs font-bold rounded-md border transition-colors cursor-pointer ${
                 Math.abs(zoom - z) < 0.01 ? "bg-control-hover text-ink border-outline" : "bg-control text-ink-2 border-outline hover:bg-control-hover"
               }`}
@@ -932,7 +938,7 @@ export function Waveform(props: Props) {
           ))}
           <button
             className="h-6 w-6 flex items-center justify-center rounded-md text-ink-2 hover:text-ink hover:bg-control-hover cursor-pointer disabled:opacity-40 disabled:cursor-default"
-            disabled={!song || zoom >= ZOOM_MAX} onClick={() => zoomStep(1)}
+            disabled={!view || zoom >= ZOOM_MAX} onClick={() => zoomStep(1)}
             title={L("Збільшити масштаб (Ctrl + колесо вгору)", "Zoom in (Ctrl + wheel up)")} aria-label={L("Збільшити масштаб", "Zoom in")}
           ><ZoomIn className="icon-sm" /></button>
         </div>

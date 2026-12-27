@@ -14,7 +14,7 @@
 
 import { deezer, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
-export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean }   // cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
+export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean; trusted: boolean }   // trusted: the artist is in the file name too; cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
 const KEY = "beatpractice_online_lookup";
 export const loadLookupEnabled = (): boolean => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } };
@@ -379,7 +379,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       for (const p of artOf(best)) await take(p.url);
       for (const m of ranked) await take(artOf(m)[0]?.url);
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result
-    return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure }, completed };
+    return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure, trusted: !best.titleOnly }, completed };
   } catch { completed = false; /* silent by design */ }
   return { result: null, completed, reason: "net", detail: netError };
 }

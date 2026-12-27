@@ -67,6 +67,10 @@ const formatTotalDuration = (seconds: number): string => {
 /** The place of a waiting track in the queue of analyses (the entries are kept in the order they were added). */
 const queuePlace = (bg: Record<string, number>, id: string) => Object.keys(bg).filter((k) => bg[k] < 0).indexOf(id) + 1;
 
+/** Is there anything that would be lost with "all data": an analysis, separated parts, loops or tags? */
+const hasData = (it: PlaylistItem) => it.trackInfo.originalBpm > 0 || !!it.hasStems || it.loops.length > 0 || (it.tags?.length ?? 0) > 0
+  || Object.values(it.modeLoops ?? {}).some((m) => m.loops.length > 0) || /\.beatpack$/i.test(it.path);
+
 /** Not analysed yet (a pack brings its analysis with it). */
 const canAnalyse = (it: PlaylistItem) => it.trackInfo.originalBpm <= 0 && !/\.beatpack$/i.test(it.path);
 
@@ -249,7 +253,22 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         </div>,
         document.body
       )}
-      {pendingDelete && createPortal(
+      {pendingDelete && !hasData(pendingDelete) && createPortal(
+        <Modal id="confirm-delete-track" role="alertdialog" width="md" layer="z-[100]" onClose={() => setPendingDelete(null)}>
+          <p className="text-base font-bold">{lang === 'en' ? 'Delete this track?' : 'Видалити цей трек?'}</p>
+          <p className="text-sm break-words">{displayName(pendingDelete)}</p>
+          <p className="text-xs text-ink-3">{lang === 'en' ? 'The audio file itself stays on the disk.' : 'Сам аудіофайл на диску залишиться.'}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button className={btn.neutral} onClick={() => setPendingDelete(null)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
+            <button id="btn-delete-track" autoFocus className={btn.danger}
+              onClick={() => { const id = pendingDelete.id; setPendingDelete(null); onRemoveTrack(id, { stopPropagation: () => {} } as React.MouseEvent, false); }}>
+              {lang === 'en' ? 'Delete' : 'Видалити'}
+            </button>
+          </div>
+        </Modal>,
+        document.body
+      )}
+      {pendingDelete && hasData(pendingDelete) && createPortal(
         <Modal id="confirm-delete-track" role="alertdialog" width="md" layer="z-[100]" onClose={() => setPendingDelete(null)}>
           <p className="text-base font-bold">{lang === 'en' ? 'Delete this track?' : 'Видалити цей трек?'}</p>
           <p className="text-sm break-words">{displayName(pendingDelete)}</p>

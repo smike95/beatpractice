@@ -411,6 +411,9 @@ export default function App() {
     />
   ) : null;
 
+  // not analysed: the training panels cannot do anything yet, and look like it
+  const notAnalysed = !!track && !player.ready && !(track.originalBpm > 0);
+
   // the question goes away by itself if the analysis has ended meanwhile
   const stopRunning = !!stopAsk && (stopAsk === player.analysingId || (player.bgProgress[stopAsk] ?? -1) >= 0);
 
@@ -632,7 +635,7 @@ export default function App() {
                   onToggle={() => setMetronomeConfig(prev => ({ ...prev, enabled: !prev.enabled }))}
                   meter={track?.timeSignature || '4/4'}
                   beatsPerBar={currentBeatsPerBar}
-                  activeBeat={(isPlaying || countInRemaining !== null) ? currentBeat % currentBeatsPerBar : -1}
+                  activeBeat={!notAnalysed && (isPlaying || countInRemaining !== null) ? currentBeat % currentBeatsPerBar : -1}
                   accent={metronomeConfig.accentFirstBeat}
                   onAccent={(v) => setMetronomeConfig(prev => ({ ...prev, accentFirstBeat: v }))}
                   countInBars={metronomeConfig.countInBars}
@@ -676,7 +679,7 @@ export default function App() {
                 loadingStatus={loadingStatus}
                 bands={player.waveBands}
                 previewSeek={previewSeek}
-                loadProgress={listening ? 1 : snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
+                analysisProgress={openJob !== undefined && openJob >= 0 && !player.ready ? openJob : snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
                 duration={isLoadingAudio ? (track.duration || snap?.duration || 0) : track.duration}
                 position={currentTime}
                 playing={isPlaying}
@@ -719,7 +722,7 @@ export default function App() {
           {/* Under the waveform: before a track is open only the free metronome; with a track the training tools, and the free metronome stays as the lowest block. */}
           <div className="space-y-4">
           {track && (
-            <>
+            <div id="training-panels" inert={notAnalysed} className={`space-y-4 transition-opacity duration-200 ${notAnalysed ? 'opacity-40' : ''}`}>
               <LoopsPanel
                 loops={player.loops}
                 activeLoop={player.activeLoop}
@@ -766,7 +769,7 @@ export default function App() {
                   onPause={() => { if (isPlaying) player.togglePlay(); }}
                 />
               </div>
-            </>
+            </div>
           )}
             <ClickMetronomePanel
               lang={lang}

@@ -89,6 +89,7 @@ export function RampPanel(props: {
     setRunning(true);
     if (!playing) props.onPlay();
   };
+  const nothingToDo = clampBpm(startShown).toFixed(1) === clampBpm(targetShown).toFixed(1);   // the same tempo: no steps to make
   const stop = () => { setRunning(false); if (playing) props.onPause(); };
 
   const unit = loopActive ? L("проходів циклу", "loop passes") : L("проходів треку", "track passes");
@@ -111,7 +112,8 @@ export function RampPanel(props: {
         <button
           id="btn-ramp"
           type="button"
-          disabled={!ready}
+          disabled={!ready || (!running && nothingToDo)}
+          title={ready && !running && nothingToDo ? L("Задайте різні початковий і цільовий темп", "Set different starting and target tempos") : undefined}
           onClick={() => (running ? stop() : start())}
           aria-pressed={running}
           className={`min-h-11 px-4 rounded-lg font-bold inline-flex items-center justify-center gap-2 cursor-pointer text-white shadow-sm transition-colors duration-150 disabled:opacity-40 disabled:cursor-default ${running ? "bg-rose-700 hover:bg-rose-600" : "bg-emerald-600 hover:bg-emerald-500"}`}
@@ -142,6 +144,7 @@ export function RampPanel(props: {
           <SpinField id="ramp-every" value={every} min={1} max={32} label={L("Проходів на крок", "Passes per step")} disabled={running} onChange={setEvery} />
         </Field>
       </div>
+      {ready && !running && !done && nothingToDo && <p className="text-xs text-ink-4">{L("Щоб почати, задайте різні початковий і цільовий темп.", "To start, set different starting and target tempos.")}</p>}
       {status && <p className="text-sm text-ink-2" role="status">{status}</p>}
     </PanelCard>
   );

@@ -16,7 +16,7 @@ import { addedFromPack, errorText, msg } from "../utils/messages";
 // audio files, video files (only the sound of them is used) and BeatPack files
 const AUDIO_EXTS = ["mp3", "wav", "flac", "ogg", "mp4", "m4v", "mov", "beatpack", "beatlib"];
 const STORE_KEY = "rt_playlist_v1";
-const LOOKUP_RULES = 4;
+const LOOKUP_RULES = 5;
 const MAX_NOTICES = 10;
 const NO_LOOP: LoopRange = { active: false, start: 0, end: 0 };
 export const MAX_LOOPS = 3;
@@ -68,7 +68,7 @@ function loadStored(): { items: PlaylistItem[]; activeId: string | null } {
       if (Array.isArray(j.items)) {
         const items = j.items.map((raw: any) => {
           // the rules for file names got better: tracks that are still without a name are searched again, once
-          const it0 = raw.lookupRules === LOOKUP_RULES || raw.lookupDeclined || raw.artist || raw.title ? { ...raw, lookupRules: LOOKUP_RULES }
+          const it0 = raw.lookupRules === LOOKUP_RULES || raw.lookupDeclined || ((raw.artist || raw.title) && (raw.cover || raw.coverDeclined)) ? { ...raw, lookupRules: LOOKUP_RULES }
             : { ...raw, lookupRules: LOOKUP_RULES, lookupTried: false, lookupMisses: 0, suggestion: undefined };
           // a track that was marked "searched" but has neither a name nor a cover (a "nothing found" that was believed too early) is searched again,
           // for two more starts at most
@@ -114,7 +114,7 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
       const needCover = !it.cover && !it.coverDeclined;
       if (!needText && !needCover) return "done";
       const ac = new AbortController();
-      const stop = setTimeout(() => ac.abort(), 45000);
+      const stop = setTimeout(() => ac.abort(), 90000);
       try {
         const input = it.artist && it.title ? `${it.artist} - ${it.title}` : it.name;
         const res = await lookupTrackEx(input, ac.signal, {
@@ -140,6 +140,11 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
               suggestion: undefined,
               autoFilled: { ...x.autoFilled, ...(fillText ? { text: true } : {}), ...(wantCover ? { cover: true } : {}) },
             };
+          }
+          // the artist and the whole title are in the file name: the cover can go in (it is marked and can be cancelled), the text waits
+          if (r.trusted && wantCover) {
+            const text = x.suggestion?.artist || x.suggestion?.title ? { artist: x.suggestion.artist, title: x.suggestion.title } : fillText ? { artist: r.artist, title: r.title } : undefined;
+            return { ...x, cover: r.cover, suggestion: text, autoFilled: { ...x.autoFilled, cover: true } };
           }
           // not sure enough: nothing is changed, the person decides (the "Auto" mark opens the dialog with this filled in)
           if (x.suggestion) return x;
@@ -516,6 +521,7 @@ export function usePlayer() {
   }, [playlist.length, lookupKick]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- opening tracks -------------------------------------------------------------------------
+  const bandsOf = useRef<string | null>(null);   // the track whose detailed waveform is held
   const openTrack = useCallback(async (item: PlaylistItem) => {
     requestedId.current = item.id;
     handledId.current = null;
@@ -525,7 +531,8 @@ export function usePlayer() {
     setSong(null);
     setSongReady(false);
     setOpeningId(item.id);
-    setWaveBands(null);
+    if (bandsOf.current !== item.id) setWaveBands(null);   // the same track opened again (its analysis has ended): the waveform stays
+    bandsOf.current = item.id;
     // the cards of the loops are there at once (not ready yet), so that the page does not change its height twice
     setLoops(item.loops ?? []);
     setActiveLoop(item.activeLoop ?? null);
@@ -747,6 +754,10 @@ export function usePlayer() {
             if (imported.length) setLoops(imported);
           }
         }
+        // the detail of the waveform comes first, so that no plainer picture is drawn for a moment
+        const detail = await core.waveBands().catch(() => [] as number[]);
+        if (stale()) return;
+        if (detail.length) setWaveBands(detail);
         setSong(data);
         { const str = makePreviewString(data.peaks); patchItem(id, (it) => (it.wavePreview === str ? it : { ...it, wavePreview: str })); }   // for the next time this track is opened
         if (item) {
@@ -755,7 +766,6 @@ export function usePlayer() {
         }
         setSongReady(true);
         setOpeningId(null);
-        core.waveBands().then((b) => { if (!stale() && b.length) setWaveBands(b); }).catch(() => {});
         const back = resumeAt.current;
         resumeAt.current = null;
         if (back && back.id === id && back.pos > 0) {   // the analysis of the track that was being listened to has ended: go on from there
