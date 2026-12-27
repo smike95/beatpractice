@@ -674,6 +674,7 @@ export default function App() {
                 loading={isLoadingAudio}
                 loadWave={player.loadWave}
                 loadingStatus={loadingStatus}
+                bands={player.waveBands}
                 previewSeek={previewSeek}
                 loadProgress={listening ? 1 : snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
                 duration={isLoadingAudio ? (track.duration || snap?.duration || 0) : track.duration}

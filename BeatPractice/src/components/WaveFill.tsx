@@ -1,3 +1,4 @@
+import { drawWave, waveShades, type WaveShape } from "../utils/waveShape";
 import { useEffect, useRef } from "react";
 
 /**
@@ -9,8 +10,10 @@ import { useEffect, useRef } from "react";
  * only a light runs over the faint picture, so the drawing never runs ahead of the percent.
  * The wave stands in the same place and has the same height and column width as the finished one (`top` = the height of the bar ruler).
  */
-export function WaveFill(props: { values: number[]; fake: boolean; progress: number | null; label: string; top: number }) {
+export function WaveFill(props: { values: number[]; fake: boolean; progress: number | null; label: string; top: number; shape?: WaveShape | null; isDark?: boolean }) {
   const { values, fake, progress, label, top } = props;
+  const detail = useRef<{ shape: WaveShape | null; isDark: boolean }>({ shape: null, isDark: false });
+  detail.current = { shape: props.shape ?? null, isDark: !!props.isDark };
   const cv = useRef<HTMLCanvasElement>(null);
   const prog = useRef<number | null>(progress);
   prog.current = progress;
@@ -42,7 +45,10 @@ export function WaveFill(props: { values: number[]; fake: boolean; progress: num
         const color = getComputedStyle(c).color;
         const v = vals.current; const n = v.length;
         ctx.clearRect(0, 0, w, h);
-        if (n) {
+        const d = detail.current;
+        if (d.shape) {   // a track that is only listened to: the same detailed picture as the finished one
+          drawWave(ctx, d.shape, waveShades(d.isDark), w, top, h - top, 0, d.shape.count / 100);
+        } else if (n) {
           const waveH = h - top, mid = top + waveH / 2, front = shown * w;
           const light = !known && !reduced ? (((now - t0) / 1600) % 1) * (w + 160) - 80 : null;
           for (let x = 0; x < w; x++) {

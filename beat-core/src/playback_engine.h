@@ -45,6 +45,7 @@ public:
     // Waveform overview: loudest absolute sample in each 10 ms of the song (0..1), kPeaksPerSecond values per second.
     static constexpr int kPeaksPerSecond = 100;
     const std::vector<float>& peaks() const;
+    const std::vector<float>& bands() const;   // 3 values per peak: low, middle, high loudness
 
     void play();
     void pause();

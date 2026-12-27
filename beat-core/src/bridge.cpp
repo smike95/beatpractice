@@ -52,6 +52,7 @@ struct Bridge::Impl {
         if (cmd == "core_snapshot") return snapshot();
         if (cmd == "core_song_data") return songData();
         if (cmd == "core_click_set") { p.setStandaloneClick(boo("on"), num("bpm", 100), (int)num("beats", 4), boo("accent"), (float)num("volume", 1), (int)num("sound")); return nullptr; }
+        if (cmd == "core_wave_bands") return p.waveBands();
         if (cmd == "core_stem_peaks") return p.stemPeaks();
         if (cmd == "core_caps") {
             const int sounds = PlaybackEngine::clickSoundCount();

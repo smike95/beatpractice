@@ -284,6 +284,7 @@ export function usePlayer() {
   const noticeSeq = useRef(0);
   const [loadWave, setLoadWave] = useState<{ values: number[]; fake: boolean } | null>(null);   // the picture drawn in the place of the waveform while loading
   const peaksFor = useRef(-1);
+  const [waveBands, setWaveBands] = useState<number[] | null>(null);   // the detail of the waveform of the open track
   const openStartedAt = useRef(0);   // when the last track was asked to open (a green message appears only after a wait that was noticeable)
   const openIdRef = useRef<string | null>(null);   // the track on the screen (kept up to date below)
   // kinds: "error" = critical (red frame), "info" = informational (yellow frame), "success" = finished well (green frame).
@@ -524,6 +525,7 @@ export function usePlayer() {
     setSong(null);
     setSongReady(false);
     setOpeningId(item.id);
+    setWaveBands(null);
     // the cards of the loops are there at once (not ready yet), so that the page does not change its height twice
     setLoops(item.loops ?? []);
     setActiveLoop(item.activeLoop ?? null);
@@ -753,6 +755,7 @@ export function usePlayer() {
         }
         setSongReady(true);
         setOpeningId(null);
+        core.waveBands().then((b) => { if (!stale() && b.length) setWaveBands(b); }).catch(() => {});
         const back = resumeAt.current;
         resumeAt.current = null;
         if (back && back.id === id && back.pos > 0) {   // the analysis of the track that was being listened to has ended: go on from there
@@ -805,6 +808,7 @@ export function usePlayer() {
     if ((snap?.state !== BC.ANALYZING && snap?.state !== BC.LISTENING) || peaksFor.current === openGen.current) return;
     if (snapSeq.current < freshFrom.current) return;   // a snapshot of the previous track: its wave must not be taken for this one
     peaksFor.current = openGen.current;
+    { const g = openGen.current; core.waveBands().then((b) => { if (openGen.current === g && b.length) setWaveBands(b); }).catch(() => {}); }
     const gen = openGen.current;
     core.peaks().then((pk) => {
       if (openGen.current !== gen || !pk.length) return;
@@ -1707,6 +1711,7 @@ export function usePlayer() {
     bgProgress,
     cancelAnalysis,
     analyseTracks,
+    waveBands,
     // the open track is shown in the playlist like the ones in the background
     analysingId: snap?.state === BC.ANALYZING ? activeId : null,
     analysingProgress: snap?.progress ?? 0,

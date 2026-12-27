@@ -1,3 +1,4 @@
+import { drawWave, makeWaveShape, waveShades } from "../utils/waveShape";
 import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WaveFill } from "./WaveFill";
@@ -13,6 +14,7 @@ import { PositionSmoother } from "../utils/positionSmoother";
 type Lang = "uk" | "en";
 
 interface Props {
+  bands?: number[] | null;          // low / middle / high loudness for every peak: the detailed picture
   song: SongData | null;
   loading?: boolean;                 // the track is being loaded: the place of the waveform shows the bars appearing
   loadProgress?: number | null;      // 0..1 when known (the analysis), null while the file is only being read
@@ -105,6 +107,7 @@ export function prepCanvas(cv: HTMLCanvasElement, w: number, h: number): CanvasR
   return ctx;
 }
 
+/** (a song of an older core has no detail: the peaks are drawn then) */
 export function drawPeaks(
   ctx: CanvasRenderingContext2D,
   peaks: number[],
@@ -131,6 +134,8 @@ export function drawPeaks(
 }
 
 export function Waveform(props: Props) {
+  const { bands = null } = props;
+  const shape = useMemo(() => (bands ? makeWaveShape(bands) : null), [bands]);
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
   const { stemPeaks, stemGains, loading = false, loadProgress = null, loadWave = null, loadingStatus = null, previewSeek = null } = props;
   const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
@@ -298,6 +303,22 @@ export function Waveform(props: Props) {
     return out;
   }, [stemPeaks, stemGains, song]);
 
+  // the waveform itself; with some parts switched off the whole song stays faintly behind what is heard
+  const paintWave = (ctx: CanvasRenderingContext2D, w: number, y0: number, h: number, a: number, b: number, plain: string) => {
+    if (!song) return;
+    if (!shape) {
+      drawPeaks(ctx, song.peaks, w, y0, h, a, b, livePeaks ? colors.waveDim : plain);
+      if (livePeaks) drawPeaks(ctx, livePeaks, w, y0, h, a, b, colors.waveLive);
+      return;
+    }
+    const shades = waveShades(isDark);
+    ctx.save();
+    if (livePeaks) ctx.globalAlpha = 0.25;
+    drawWave(ctx, shape, shades, w, y0, h, a, b);
+    ctx.restore();
+    if (livePeaks) drawWave(ctx, shape, shades, w, y0, h, a, b, (i) => (song.peaks[i] > 1e-6 ? (livePeaks[i] ?? 0) / song.peaks[i] : 0));
+  };
+
 
   // ---- the playhead between the reports of the core -------------------------------------------------
   // While playing, the canvases are drawn from a frame loop (no React state per frame): the position is carried on between the ~30 reports a second.
@@ -387,10 +408,7 @@ export function Waveform(props: Props) {
       ctx.fillRect(xOf(b) - 2, RULER_H, 2, MAIN_H - RULER_H);
     }
 
-    if (livePeaks) {
-      drawPeaks(ctx, song.peaks, w, RULER_H, MAIN_H - RULER_H, t0, t1, colors.waveDim);
-      drawPeaks(ctx, livePeaks, w, RULER_H, MAIN_H - RULER_H, t0, t1, colors.waveLive);
-    } else drawPeaks(ctx, song.peaks, w, RULER_H, MAIN_H - RULER_H, t0, t1, colors.wave);
+    paintWave(ctx, w, RULER_H, MAIN_H - RULER_H, t0, t1, colors.wave);
 
     // beats (thin) – only when there is enough room
     const times = song.times;
@@ -524,7 +542,7 @@ export function Waveform(props: Props) {
     draw(playing ? smoothRef.current : position);
     return () => { if (drawMainFn.current === draw) drawMainFn.current = null; };
     // while playing the frame loop draws; the reports of the position do not redraw (only a change of anything else does)
-  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, mainW, loops, activeLoop, dragSel, barTimes, colors, lang, livePeaks, isDark, maxLoops, selectedLoop, fontTick, playing, shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- minimap --------------------------------------------------------------------------------
   useEffect(() => {
@@ -542,10 +560,7 @@ export function Waveform(props: Props) {
       ctx.fillRect(xOf(loop.start), 0, 2, MINI_H);
       ctx.fillRect(xOf(loop.end) - 2, 0, 2, MINI_H);
     }
-    if (livePeaks) {
-      drawPeaks(ctx, song.peaks, w, 0, MINI_H, 0, duration, colors.waveDim);
-      drawPeaks(ctx, livePeaks, w, 0, MINI_H, 0, duration, colors.waveLive);
-    } else drawPeaks(ctx, song.peaks, w, 0, MINI_H, 0, duration, colors.waveDone);
+    paintWave(ctx, w, 0, MINI_H, 0, duration, colors.waveDone);
     if (zoom > 1) {
       ctx.strokeStyle = colors.loopEdge;
       ctx.lineWidth = 1.5;
@@ -557,7 +572,7 @@ export function Waveform(props: Props) {
     drawMiniFn.current = draw;
     draw(playing ? smoothRef.current : position);
     return () => { if (drawMiniFn.current === draw) drawMiniFn.current = null; };
-  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, zoom, miniW, loop, colors, livePeaks, playing]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [song, duration, playing ? 0 : position, followsPlayhead && playing ? 0 : viewStart, viewDur, zoom, miniW, loop, colors, livePeaks, playing, shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- mouse on the main waveform --------------------------------------------------------------
   const dragRef = useRef<{ x0: number; t0: number; moved: boolean } | null>(null);
@@ -880,7 +895,7 @@ export function Waveform(props: Props) {
         {!song && (loading
           ? (
             <>
-              <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} progress={loadProgress} top={RULER_H} label={L("Завантаження треку", "Loading the track")} />
+              <WaveFill values={loadWave?.values ?? []} fake={loadWave?.fake ?? true} progress={loadProgress} top={RULER_H} shape={loadProgress === 1 ? shape : null} isDark={isDark} label={L("Завантаження треку", "Loading the track")} />
             </>
           )
           : (

@@ -111,6 +111,23 @@ struct PlaybackEngine::Impl {
     std::vector<double> beatSample;       // source-sample position of each beat
     std::vector<int> beatPos, beatBarLen;
     std::vector<float> peaks;
+    std::vector<float> bands;             // per peak: loudness (RMS) of the low, middle and high frequencies
+    // What the waveform shows inside its shape: the same pieces as `peaks`, split at about 200 Hz and 4 kHz.
+    void computeBands(long hop) {
+        bands.assign(peaks.size() * 3, 0.f);
+        const float a1 = 1.f - std::exp(-2.f * 3.14159265f * 200.f / (float)sr), a2 = 1.f - std::exp(-2.f * 3.14159265f * 4000.f / (float)sr);
+        float l1 = 0, l2 = 0, m1 = 0, m2 = 0;
+        for (size_t p = 0; p < peaks.size(); ++p) {
+            double lo = 0, mid = 0, hi = 0; long n = 0;
+            for (long i = (long)p * hop; i < std::min(totalFrames, (long)(p + 1) * hop); ++i, ++n) {
+                const float x = 0.5f * (main.sampleL(i) + main.sampleR(i));
+                l1 += a1 * (x - l1); l2 += a1 * (l1 - l2);          // below 200 Hz
+                m1 += a2 * (x - m1); m2 += a2 * (m1 - m2);          // below 4 kHz
+                lo += (double)l2 * l2; mid += (double)(m2 - l2) * (m2 - l2); hi += (double)(x - m2) * (x - m2);
+            }
+            if (n) { bands[p*3] = (float)std::sqrt(lo / n); bands[p*3+1] = (float)std::sqrt(mid / n); bands[p*3+2] = (float)std::sqrt(hi / n); }
+        }
+    }
     long playFirst = -1, playLast = -1;   // beat index range
 
     std::atomic<bool> playing{false};
@@ -476,6 +493,7 @@ void PlaybackEngine::setSong(std::vector<float> st) {
         float v = std::max(std::fabs(m.main.sampleL(i)), std::fabs(m.main.sampleR(i)));
         float& p = m.peaks[(size_t)(i / hop)]; if (v > p) p = v;
     }
+    m.computeBands(hop);
 }
 // 16-bit variant: the vector is planar (left channel, then right channel) and is moved in, not copied
 void PlaybackEngine::setSongPcm16(std::vector<int16_t> planar, long frames) {
@@ -490,8 +508,10 @@ void PlaybackEngine::setSongPcm16(std::vector<int16_t> planar, long frames) {
         float v = std::max(std::fabs(m.main.sampleL(i)), std::fabs(m.main.sampleR(i)));
         float& p = m.peaks[(size_t)(i / hop)]; if (v > p) p = v;
     }
+    m.computeBands(hop);
 }
 const std::vector<float>& PlaybackEngine::peaks() const { return impl_->peaks; }
+const std::vector<float>& PlaybackEngine::bands() const { return impl_->bands; }
 void PlaybackEngine::setBeatMap(const BeatMap& map) {
     auto& m = *impl_;
     std::lock_guard<std::mutex> g(m.swapMu);                     // the audio thread is not inside render() while this runs

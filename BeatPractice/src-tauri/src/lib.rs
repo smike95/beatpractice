@@ -289,6 +289,11 @@ fn core_peaks(state: State<AppState>) -> Result<Vec<f32>, String> {
     with_core(&state, |c| c.peaks())
 }
 
+#[tauri::command(async)]
+fn core_wave_bands(state: State<AppState>) -> Result<Vec<f32>, String> {
+    with_core(&state, |c| c.wave_bands())
+}
+
 /// Waveform overview of every separated part (for drawing which parts are heard).
 #[tauri::command(async)]
 fn core_stem_peaks(state: State<AppState>) -> Result<Vec<Vec<f32>>, String> {
@@ -720,6 +725,7 @@ pub fn run() {
             core_set_stem_gain,
             core_song_data,
             core_peaks,
+            core_wave_bands,
             core_stem_peaks,
             core_play,
             core_pause,

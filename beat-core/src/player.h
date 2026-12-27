@@ -102,7 +102,8 @@ public:
     double snapToBar(double s) const; double snapToBeat(double s) const;
     BeatInfo currentBeat() const;
     std::vector<std::vector<float>> stemPeaks() const;   // overview of every separated part (empty when not separated)
-    std::vector<float> peaks() const;            // waveform overview, PlaybackEngine::kPeaksPerSecond per second
+    std::vector<float> peaks() const;
+    std::vector<float> waveBands() const;            // waveform overview, PlaybackEngine::kPeaksPerSecond per second
 
     // ---- stems: the song split into parts (4, or 6 with guitar and piano) by a Demucs ONNX model ----
     // A model file must be in modelDir: htdemucs_6s_fp16weights.onnx / htdemucs_6s.onnx (preferred), otherwise

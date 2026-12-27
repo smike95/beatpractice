@@ -135,6 +135,7 @@ pub struct Core {
     file_duration: Option<unsafe extern "C" fn(*const c_char) -> f64>,
     open_listen: Option<unsafe extern "C" fn(P, *const c_char) -> c_int>,
     forget_song: Option<unsafe extern "C" fn(P, *const c_char)>,
+    get_bands: Option<unsafe extern "C" fn(P, *mut c_float, c_int) -> c_int>,
     bg_cancel: Option<unsafe extern "C" fn(P, *const c_char)>,
     analysis_info: Option<unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char>,
     pack_save: Option<unsafe extern "C" fn(P, *const PackOpts) -> c_int>,
@@ -304,6 +305,7 @@ impl Core {
                 file_duration: opt_sym!(lib, "bc_file_duration", unsafe extern "C" fn(*const c_char) -> f64),
                 open_listen: opt_sym!(lib, "bc_open_listen", unsafe extern "C" fn(P, *const c_char) -> c_int),
                 forget_song: opt_sym!(lib, "bc_forget_song", unsafe extern "C" fn(P, *const c_char)),
+                get_bands: opt_sym!(lib, "bc_get_bands", unsafe extern "C" fn(P, *mut c_float, c_int) -> c_int),
                 bg_cancel: opt_sym!(lib, "bc_bg_cancel", unsafe extern "C" fn(P, *const c_char)),
                 analysis_info: opt_sym!(lib, "bc_analysis_info", unsafe extern "C" fn(P, *const c_char, c_int) -> *const c_char),
                 pack_save: opt_sym!(lib, "bc_pack_save", unsafe extern "C" fn(P, *const PackOpts) -> c_int),
@@ -576,6 +578,14 @@ impl Core {
         BeatData { times, pos_in_bar, bar_length }
     }
 
+    /// Low / middle / high loudness for every peak (empty with an old core).
+    pub fn wave_bands(&self) -> Vec<f32> {
+        let Some(f) = self.get_bands else { return Vec::new() };
+        let n = unsafe { (self.peak_count)(self.p) }.max(0) as usize * 3;
+        let mut out = vec![0f32; n];
+        if n > 0 { let got = unsafe { f(self.p, out.as_mut_ptr(), n as c_int) }.max(0) as usize; out.truncate(got); }
+        out
+    }
     pub fn peaks(&self) -> Vec<f32> {
         let n = unsafe { (self.peak_count)(self.p) }.max(0) as usize;
         let mut out = vec![0f32; n];
