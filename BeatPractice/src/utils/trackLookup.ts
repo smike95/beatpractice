@@ -12,7 +12,7 @@
  * Privacy: only the cleaned artist and title go to the internet, never the file or its path; the switch is in Settings.
  */
 
-import { deezer, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
+import { deezer, limitedFetch, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
 export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean; trusted: boolean }   // trusted: the artist is in the file name too; cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
@@ -159,7 +159,7 @@ async function mbFetch(url: string, signal: AbortSignal): Promise<any> {
     const wait = lastMb + 1100 - Date.now();
     lastMb = Date.now() + Math.max(0, wait);
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-    const r = await fetch(url, { signal, headers: { Accept: "application/json" } });
+    const r = await limitedFetch(url, { signal, headers: { Accept: "application/json" } });
     if (r.ok) return r.json();
     if ((r.status === 503 || r.status === 429) && attempt < 2) { await new Promise((res) => setTimeout(res, 2000 * (attempt + 1))); continue; }
     throw new Error("mb " + r.status);
@@ -180,7 +180,7 @@ async function imageToCover(blob: Blob, size = 320): Promise<string> {
 
 async function tryImage(url: string, signal: AbortSignal): Promise<string> {
   try {
-    const r = await (url.includes("coverartarchive.org") ? fetch(url, { signal }) : webFetch(url, { signal }));
+    const r = await (url.includes("coverartarchive.org") ? limitedFetch(url, { signal }) : webFetch(url, { signal }));
     if (!r.ok) return "";
     const blob = await r.blob();
     return blob.size > 2000 && blob.type.startsWith("image/") ? await imageToCover(blob) : "";
@@ -245,6 +245,8 @@ export interface LookupOptions {
   onCover?: (cover: string, all: string[]) => void;
   /** how many covers to collect: 1 for the quiet background search, more when a person will choose */
   maxCovers?: number;
+  /** only the fast catalogue: the first pass over a list of tracks, so that nobody waits behind the slow ones */
+  quickOnly?: boolean;
 }
 
 /**
@@ -344,8 +346,8 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     let soon = order();
     let enough = auto && !!soon[0] && isSure(soon[0], soon[1]);
     // sure about the song, but Deezer has only a compilation or nothing: the other catalogue is asked for the album's picture
-    if (enough && !(artOf(soon[0])[0]?.rank === 0)) { await catalogs(); soon = order(); enough = !!soon[0] && isSure(soon[0], soon[1]) && artOf(soon[0]).length > 0; }
-    for (const query of enough ? [] : queries) {
+    if (!opts.quickOnly && enough && !(artOf(soon[0])[0]?.rank === 0)) { await catalogs(); soon = order(); enough = !!soon[0] && isSure(soon[0], soon[1]) && artOf(soon[0]).length > 0; }
+    for (const query of enough || opts.quickOnly ? [] : queries) {
       let data: any;
       try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
       catch (e) { if (signal.aborted) throw e; completed = false; netError = String((e as Error)?.message ?? e); continue; }   // try the next question
@@ -353,7 +355,7 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       if (good.size >= 1) break;   // this question already answered
     }
     const first = order();
-    if (!enough && (!first.length || !isSure(first[0], first[1]))) await catalogs();
+    if (!opts.quickOnly && !enough && (!first.length || !isSure(first[0], first[1]))) await catalogs();
     const ranked = order();
     if (!ranked.length) return { result: null, completed, reason: completed ? "none" : "net", detail: netError };
     const best = ranked[0];
@@ -373,9 +375,9 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       const pictures = artOf(best);
       // the artist's own albums, EPs and singles first; then the Cover Art Archive; compilations and remixes last
       for (const p of pictures.filter((p) => p.rank < 3).slice(0, auto ? undefined : 4)) await take(p.url);
-      if (!enough) for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
+      if (!enough && !opts.quickOnly) for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
       // MusicBrainz knew the song but has no picture of it: the catalogues may have one
-      if (!covers.length) await catalogs();
+      if (!covers.length && !opts.quickOnly) await catalogs();
       for (const p of artOf(best)) await take(p.url);
       for (const m of ranked) await take(artOf(m)[0]?.url);
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result

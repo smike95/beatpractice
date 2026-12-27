@@ -19,12 +19,35 @@ export function coverRank(album: string, albumArtist: string, title: string): nu
   return rank;
 }
 
+export const REQUEST_LIMIT_MS = 8000;
+
+/**
+ * One request with its own time limit, the body included. It ends in time even when the request ignores the abort signal:
+ * a request that never answers must not hold back the tracks that wait behind it.
+ */
+export async function limitedFetch(url: string, init: RequestInit & { signal: AbortSignal }, send: (u: string, i: RequestInit) => Promise<Response> = (u, i) => fetch(u, i), ms = REQUEST_LIMIT_MS): Promise<Response> {
+  const own = new AbortController();
+  let fail: (e: Error) => void = () => {};
+  const limit = new Promise<never>((_, reject) => { fail = reject; });
+  const stop = () => { own.abort(); fail(new Error("no answer in time")); };
+  const timer = setTimeout(stop, ms);
+  init.signal.addEventListener("abort", stop);
+  try {
+    if (init.signal.aborted) throw new Error("aborted");
+    return await Promise.race([(async () => {
+      const r = await send(url, { ...init, signal: own.signal });
+      const body = await r.arrayBuffer();
+      return new Response([204, 205, 304].includes(r.status) ? null : body, { status: r.status, headers: r.headers });
+    })(), limit]);
+  } finally { clearTimeout(timer); init.signal.removeEventListener("abort", stop); }
+}
+
 export async function webFetch(url: string, init: { signal: AbortSignal }): Promise<Response> {
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
     const http = await import("@tauri-apps/plugin-http");
-    return http.fetch(url, init);
+    return limitedFetch(url, init, (u, i) => http.fetch(u, i));
   }
-  return fetch(url, init);
+  return limitedFetch(url, init);
 }
 
 let lastItunes = 0;

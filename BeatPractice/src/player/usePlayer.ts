@@ -4,7 +4,7 @@ import type { Notice, NoticeKind } from "../components/Toast";
 import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core";
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
-import { lookupTrackEx, loadLookupEnabled } from "../utils/trackLookup";
+import { lookupTrackEx, loadLookupEnabled, type LookupResult } from "../utils/trackLookup";
 import { decodePreviewString, fakePreview, makePreviewString, reducePeaks } from "../utils/wavePreview";
 import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates";
 import { barStartTimes, computeSections, TempoSection, tempoVaries } from "../utils/sections";
@@ -95,6 +95,47 @@ const ATTEMPT_PAUSES = [0, 4000, 12000]; // up to three attempts in a row; the f
 const MAX_MISSES = 3;                     // "searched, nothing found" is believed only the third time (it can be a hiccup of the database)
 const retryTimes = new Map<string, number>();   // how many times a failed search was scheduled again in this session
 
+/** Puts what a search found into the empty places of a track. */
+function applyFound(x: PlaylistItem, r: LookupResult): PlaylistItem {
+  if (x.lookupDeclined) return x;
+  const fillText = !(x.artist || x.title);
+  const wantCover = !x.cover && !x.coverDeclined && !!r.cover;
+  if (!fillText && !wantCover) return x;
+  if (r.sure) {
+    return {
+      ...x,
+      artist: fillText ? r.artist : x.artist,
+      title: fillText ? r.title : x.title,
+      cover: wantCover ? r.cover : x.cover,
+      suggestion: undefined,
+      autoFilled: { ...x.autoFilled, ...(fillText ? { text: true } : {}), ...(wantCover ? { cover: true } : {}) },
+    };
+  }
+  // the artist and the whole title are in the file name: the cover can go in (it is marked and can be cancelled), the text waits
+  if (r.trusted && wantCover) {
+    const text = x.suggestion?.artist || x.suggestion?.title ? { artist: x.suggestion.artist, title: x.suggestion.title } : fillText ? { artist: r.artist, title: r.title } : undefined;
+    return { ...x, cover: r.cover, suggestion: text, autoFilled: { ...x.autoFilled, cover: true } };
+  }
+  // not sure enough: nothing is changed, the person decides (the "Auto" mark opens the dialog with this filled in)
+  if (x.suggestion) return x;
+  return { ...x, suggestion: { ...(fillText ? { artist: r.artist, title: r.title } : {}), ...(wantCover ? { cover: r.cover } : {}) } };
+}
+
+const quickTried = new Set<string>();   // tracks that had their fast pass in this session
+
+/** The fast pass: one question to the fast catalogue. It fills in only what is certain enough; the rest is left to the full search. */
+async function quickRecognise(it: PlaylistItem, patch: (id: string, f: (it: PlaylistItem) => PlaylistItem) => void): Promise<void> {
+  quickTried.add(it.id);
+  recognising.add(it.id);   // no other search for it at the same time
+  const ac = new AbortController();
+  const stop = setTimeout(() => ac.abort(), 20000);
+  try {
+    const input = it.artist && it.title ? `${it.artist} - ${it.title}` : it.name;
+    const { result: r } = await lookupTrackEx(input, ac.signal, { maxCovers: 1, quickOnly: true });
+    if (r && (r.sure || (r.trusted && r.cover))) patch(it.id, (x) => applyFound(x, r));
+  } catch { /* silent; the full search follows */ } finally { clearTimeout(stop); recognising.delete(it.id); }
+}
+
 /**
  * Quietly recognises artist, title and cover from the file name (or from the tags the track already has) and never shows an error.
  * It fills only what is empty: the text of a track the person has not described, the cover of a track without one, and marks what it filled
@@ -126,30 +167,7 @@ async function recogniseTrack(id: string, getItem: () => PlaylistItem | undefine
         });
         if (res.reason === "off") return "done";
         const r = res.result;
-        if (r) patch(id, (x) => {
-          if (x.lookupDeclined) return x;
-          const fillText = !(x.artist || x.title);
-          const wantCover = !x.cover && !x.coverDeclined && !!r.cover;
-          if (!fillText && !wantCover) return x;
-          if (r.sure) {
-            return {
-              ...x,
-              artist: fillText ? r.artist : x.artist,
-              title: fillText ? r.title : x.title,
-              cover: wantCover ? r.cover : x.cover,
-              suggestion: undefined,
-              autoFilled: { ...x.autoFilled, ...(fillText ? { text: true } : {}), ...(wantCover ? { cover: true } : {}) },
-            };
-          }
-          // the artist and the whole title are in the file name: the cover can go in (it is marked and can be cancelled), the text waits
-          if (r.trusted && wantCover) {
-            const text = x.suggestion?.artist || x.suggestion?.title ? { artist: x.suggestion.artist, title: x.suggestion.title } : fillText ? { artist: r.artist, title: r.title } : undefined;
-            return { ...x, cover: r.cover, suggestion: text, autoFilled: { ...x.autoFilled, cover: true } };
-          }
-          // not sure enough: nothing is changed, the person decides (the "Auto" mark opens the dialog with this filled in)
-          if (x.suggestion) return x;
-          return { ...x, suggestion: { ...(fillText ? { artist: r.artist, title: r.title } : {}), ...(wantCover ? { cover: r.cover } : {}) } };
-        });
+        if (r) patch(id, (x) => applyFound(x, r));
         // found with everything it was asked for: no point in asking again
         if (res.completed && r && (r.cover || !needCover)) return "done";
         // the database answered and has nothing: believed only after several sessions (see MAX_MISSES), not at once
@@ -497,25 +515,26 @@ export function usePlayer() {
   }, []);
   const startRecognitionRef = useRef(startRecognition);
   startRecognitionRef.current = startRecognition;
-  const pumping = useRef(false);
+  const workers = useRef(0);
   useEffect(() => {
     if (!loadLookupEnabled()) return;
     const wants = (p: PlaylistItem) => !p.lookupTried && !p.lookupDeclined && !p.suggestion && !recognising.has(p.id) && !givenUp.has(p.id) && (!(p.artist || p.title) || (!p.cover && !p.coverDeclined));
-    const timer = setTimeout(async () => {
-      if (pumping.current) return;
-      pumping.current = true;
-      try {
-        const worker = async () => {
-          for (;;) {
-            const list = playlistRef.current;
-            const next = list.find((p) => p.id === requestedId.current && wants(p)) ?? list.find(wants);   // the open track first
-            if (!next) break;
-            await startRecognitionRef.current(next.id);
-            if (givenUp.has(next.id) && !playlistRef.current.some((p) => wants(p))) break;
-          }
-        };
-        await Promise.all([worker(), worker(), worker()]);   // three tracks at a time
-      } finally { pumping.current = false; }
+    const timer = setTimeout(() => {
+      const worker = async () => {
+        for (;;) {
+          const list = playlistRef.current;
+          const open = (p: PlaylistItem) => p.id === requestedId.current;
+          // first the fast pass over every track (the open one first), then the full search for what is still missing
+          const fresh = (p: PlaylistItem) => wants(p) && !quickTried.has(p.id);
+          const quick = list.find((p) => open(p) && fresh(p)) ?? list.find(fresh);
+          if (quick) { await quickRecognise(quick, patchItem); continue; }
+          const next = list.find((p) => open(p) && wants(p)) ?? list.find(wants);
+          if (!next) break;
+          await startRecognitionRef.current(next.id);
+        }
+      };
+      // always up to three at work, also for tracks added while others are being searched
+      while (workers.current < 3) { workers.current++; void worker().finally(() => { workers.current--; }); }
     }, 150);
     return () => clearTimeout(timer);
   }, [playlist.length, lookupKick]);   // eslint-disable-line react-hooks/exhaustive-deps
