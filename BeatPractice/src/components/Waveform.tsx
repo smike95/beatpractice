@@ -212,7 +212,17 @@ export function Waveform(props: Props) {
     const want = (viewStart / duration) * el.scrollWidth;
     if (Math.abs(el.scrollLeft - want) > 1) el.scrollLeft = want;
   }, [viewStart, zoom, duration, mainW]);
+  // Only a scroll made by the person counts. The app's own scrolling while it follows reports itself late, and so does a change of the
+  // width: such events must not switch the following off.
+  const hand = useRef({ held: false, until: 0 });
+  const touched = () => { hand.current.until = performance.now() + 400; };
+  const grab = () => {
+    hand.current.held = true;
+    const release = () => { hand.current.held = false; touched(); window.removeEventListener("pointerup", release); window.removeEventListener("mouseup", release); window.removeEventListener("pointercancel", release); };
+    window.addEventListener("pointerup", release); window.addEventListener("mouseup", release); window.addEventListener("pointercancel", release);
+  };
   const onScrollbar = () => {
+    if (!hand.current.held && performance.now() > hand.current.until) return;
     const el = scrollRef.current;
     if (!el || duration <= 0 || zoom <= 1) return;
     const want = (viewStart / duration) * el.scrollWidth;
@@ -221,7 +231,8 @@ export function Waveform(props: Props) {
     setViewStart(clampStart((el.scrollLeft / el.scrollWidth) * duration));
   };
   const onWheelMain = (e: React.WheelEvent) => {
-    if (zoom <= 1 || duration <= 0 || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    // a clear sideways gesture: a finger on a touchpad that trembles while scrolling the page is not one
+    if (zoom <= 1 || duration <= 0 || Math.abs(e.deltaX) < 6 || Math.abs(e.deltaX) <= 2 * Math.abs(e.deltaY)) return;
     setFollow(false);
     setViewStart(clampStart(viewStart + (e.deltaX / Math.max(1, mainW)) * viewDur));
   };
@@ -915,7 +926,7 @@ export function Waveform(props: Props) {
           ))}
       </div>
       {/* always in its place, so that nothing moves when the zoom changes; at ×1 there is nothing to scroll */}
-      <div id="wave-scrollbar" ref={scrollRef} onScroll={onScrollbar} className="overflow-x-scroll overflow-y-hidden -mt-2" style={{ height: 18 }}>
+      <div id="wave-scrollbar" ref={scrollRef} onScroll={onScrollbar} onPointerDown={grab} onMouseDown={grab} onWheel={touched} onTouchStart={grab} className="overflow-x-scroll overflow-y-hidden -mt-2" style={{ height: 18 }}>
         <div style={{ width: `${Math.max(1, zoom) * 100}%`, height: 1 }} />
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 -mt-1">

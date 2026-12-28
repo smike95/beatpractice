@@ -290,12 +290,23 @@ export default function App() {
 
   const isDark = themeMode === 'dark' || (themeMode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
-  // Keyboard: Space = play/pause, ←/→ = previous/next bar (5 seconds while the track is not analysed)
+  // the progress of every running analysis, made smooth (the core reports it in big steps)
+  const progress = useSmoothProgress({
+    ...player.bgProgress,
+    ...(player.analysingId ? { [player.analysingId]: player.analysingProgress } : {}),
+    ...(player.snap?.state === BC.ANALYZING ? { '#open': player.snap.progress ?? 0 } : {}),
+  });
+  // Keyboard: Space = play/pause, M = metronome on / off, ←/→ = previous/next bar (5 seconds while the track is not analysed)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement).tagName;
       if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
-      if (e.code === 'Space') { e.preventDefault(); player.togglePlay(); }
+      // by the key itself, so that it works with a Ukrainian layout too
+      if (e.code === 'KeyM' && !e.ctrlKey && !e.metaKey && !e.altKey) { if (e.repeat) return;
+        // the switch of the open track; without a track, the start button of the free metronome
+        (document.getElementById('quick-switch-metronome') ?? document.getElementById('btn-click-metronome'))?.click();
+      }
+      else if (e.code === 'Space') { e.preventDefault(); player.togglePlay(); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); player.jumpBar(-1); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); player.jumpBar(1); }
     };
@@ -382,12 +393,6 @@ export default function App() {
   // while loading: the status stands where the sections will be; the position of the original (playable during the analysis) where the minimap will be
   const listening = isLoadingAudio && snap?.state === BC.LISTENING;   // opened, not analysed
   const previewable = (snap?.state === BC.ANALYZING || snap?.state === BC.LISTENING) && snap.duration > 0;
-  // the progress of every running analysis, made smooth (the core reports it in big steps)
-  const progress = useSmoothProgress({
-    ...player.bgProgress,
-    ...(player.analysingId ? { [player.analysingId]: player.analysingProgress } : {}),
-    ...(snap?.state === BC.ANALYZING ? { '#open': snap.progress ?? 0 } : {}),
-  });
   const openShare = progress['#open'] ?? snap?.progress ?? 0;
   const openJob = activeTrackId && activeTrackId in player.bgProgress ? progress[activeTrackId] : undefined;
   const loadingStatus = listening && activeTrackId ? (

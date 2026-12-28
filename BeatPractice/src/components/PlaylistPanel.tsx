@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { PlaylistItem, PlaylistTag } from '../types';
 import { ChevronRight, Pin, PinOff, Plus, Search, Trash2, Music, Tag, X } from 'lucide-react';
@@ -73,7 +73,7 @@ const hasData = (it: PlaylistItem) => it.trackInfo.originalBpm > 0 || !!it.hasSt
   || Object.values(it.modeLoops ?? {}).some((m) => m.loops.length > 0) || /\.beatpack$/i.test(it.path);
 
 type SectionKey = 'new' | 'done';
-const NEW_SHOWN = 2;   // the list of tracks still to be analysed is folded to this many, so that there are not two long lists to scroll
+const NEW_SHOWN = 2;   // the new tracks take all the room that is free in the list; when there is room for this many or less, this many are shown
 const GAP = 4;         // between the cards, px (space-y-1)
 
 export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
@@ -117,6 +117,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   const [drag, setDrag] = useState<{ id: string; section: SectionKey; from: number; to: number } | null>(null);
   const sectionRefs = useRef<Partial<Record<SectionKey, HTMLDivElement | null>>>({});
   const [allNew, setAllNew] = useState(false);
+  const [room, setRoom] = useState(NEW_SHOWN);   // how many new tracks fit into the free part of the list
   const dragged = useRef(false);                 // the click that ends a drag must not open the track
   const endDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => endDrag.current?.(), []);
@@ -223,9 +224,36 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   const sections = (['new', 'done'] as SectionKey[]).map((key) => {
     const all = visible.map((v) => v.item).filter((it) => isNotAnalysed(it) === (key === 'new'));
     const foldable = key === 'new' && !filtered && !inTagView && all.length > NEW_SHOWN;
-    const items = foldable && !allNew ? all.filter((it, i) => i < NEW_SHOWN || it.id === activeTrackId) : all;
-    return { key, all, items, foldable };
+    let items = all;
+    if (foldable && !allNew && all.length > room) {
+      items = all.slice(0, room);
+      // the open track stays in sight: it takes the last place
+      const open = all.find((it) => it.id === activeTrackId);
+      if (open && !items.includes(open)) items = [...items.slice(0, -1), open];
+    }
+    return { key, all, items, foldable: foldable && all.length > room };
   }).filter((sec) => sec.all.length > 0);
+  // The free room: the height of the list less everything that is not a new track (the headings, the analysed tracks, the button).
+  const [listHeight, setListHeight] = useState(0);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => setListHeight(el.clientHeight));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [compact]);
+  useLayoutEffect(() => {
+    const list = listRef.current, holder = sectionRefs.current.new;
+    if (!list || !holder || drag) return;
+    const card = holder.querySelector<HTMLElement>('[id^="playlist-item-"]:not([aria-current="true"])') ?? (holder.firstElementChild as HTMLElement | null);
+    if (!card) return;
+    const parts = Array.from(list.children) as HTMLElement[];
+    const top = parts[0].getBoundingClientRect().top, bottom = parts[parts.length - 1].getBoundingClientRect().bottom;
+    const rest = bottom - top - holder.offsetHeight + (holder.parentElement!.querySelector('#btn-toggle-new') ? 0 : 36);   // 36 = the button that will be needed
+    const free = list.clientHeight - rest - 8 - 12;                       // the list's own padding, the open track's margins
+    const fits = Math.floor((free + GAP) / (card.offsetHeight + GAP));
+    setRoom(Math.max(NEW_SHOWN, fits));
+  }, [listHeight, playlist, activeTrackId, query, viewList, allNew, drag, room, lang, compact]);
   const waiting = playlist.filter((it) => isNotAnalysed(it) && !(bgProgress && it.id in bgProgress));
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
