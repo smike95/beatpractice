@@ -479,7 +479,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
               const [moved] = cards.splice(drag.from, 1);
               if (moved) cards.splice(drag.to, 0, moved);
             }
-            const heading = sec.key === 'new' ? (lang === 'en' ? 'To learn' : 'До розбору') : (lang === 'en' ? 'Repertoire' : 'Репертуар');
+            const heading = sec.key === 'new' ? (lang === 'en' ? 'New' : 'Нові') : (lang === 'en' ? 'My songs' : 'Мої пісні');
             return (
               <section key={sec.key} id={`playlist-section-${sec.key}`} aria-label={heading}>
                 <div className="mb-1 flex min-h-8 items-center justify-between gap-2 px-1">
