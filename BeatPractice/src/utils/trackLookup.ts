@@ -12,7 +12,7 @@
  * Privacy: only the cleaned artist and title go to the internet, never the file or its path; the switch is in Settings.
  */
 
-import { coverRank, deezer, deezerAlbum, limitedFetch, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
+import { coverRank, deezer, deezerAlbum, limitedFetch, webFetch, type CatalogTrack } from "./catalogs";
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
 export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean; trusted: boolean }   // trusted: the artist is in the file name too; cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
@@ -360,30 +360,26 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       if (auto || !m || m.titleOnly) return;
       await takeAll(artOf(m).filter((p) => p.rank < 3).slice(0, 4).map((p) => p.url));
     };
-    let catalogTracks: CatalogTrack[] | null = null;
-    let quick: CatalogTrack[] | undefined;
-    const catalogs = async () => {
-      if (catalogTracks) return;
-      const got = await searchCatalogs(free(input), signal, quick);
-      catalogTracks = got.tracks;
-      if (got.failed) completed = false;
-      for (const t of got.tracks) fromCatalog(t);
-    };
+    let quick: CatalogTrack[] | undefined;   // what Deezer answered; undefined = it has not answered yet
     const order = () => Array.from(good.values()).sort((a, b) => b.score - a.score).slice(0, 4);
     const auto = (opts.maxCovers ?? 1) <= 1;
+    /** Asks Deezer, unless it has already answered. */
+    const catalogs = async () => {
+      if (quick) return;
+      try {
+        quick = await deezer(free(input), signal);
+        for (const t of quick) fromCatalog(t);
+        const m = order()[0];
+        if (m) await refine(m);
+        await showNow();
+      } catch { if (signal.aborted) throw new Error("aborted"); }
+    };
     // Deezer answers in a moment and has no queue: when it is sure, nobody waits for MusicBrainz
-    try {
-      quick = await deezer(free(input), signal);
-      for (const t of quick) fromCatalog(t);
-      const m = order()[0];
-      if (m) await refine(m);
-      await showNow();
-      if (!auto) { await catalogs(); await showNow(); }
-    } catch { if (signal.aborted) throw new Error("aborted"); }
-    let soon = order();
-    let enough = auto && !!soon[0] && isSure(soon[0], soon[1]);
-    // sure about the song, but Deezer has only a compilation or nothing: the other catalogue is asked for the album's picture
-    if (!opts.quickOnly && enough && !(artOf(soon[0])[0]?.rank === 0)) { await catalogs(); soon = order(); enough = !!soon[0] && isSure(soon[0], soon[1]) && artOf(soon[0]).length > 0; }
+    await catalogs();
+    const soon = order();
+    const goodPicture = !!soon[0] && (artOf(soon[0])[0]?.rank ?? 99) < 3;
+    // sure about the song but Deezer has only a compilation or nothing: MusicBrainz and the Cover Art Archive are asked for the album's picture
+    const enough = auto && !!soon[0] && isSure(soon[0], soon[1]) && (goodPicture || !!opts.quickOnly);
     for (const query of enough || opts.quickOnly ? [] : queries) {
       let data: any;
       try { data = await mbFetch(`https://musicbrainz.org/ws/2/recording?fmt=json&limit=25&query=${encodeURIComponent(query)}`, signal); }
@@ -392,7 +388,8 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       if (good.size >= 1) break;   // this question already answered
     }
     const first = order();
-    if (!opts.quickOnly && !enough && (!first.length || !isSure(first[0], first[1]))) await catalogs();
+    if (!first.length) await catalogs();   // Deezer did not answer at first: once more
+    if (!quick) completed = false;
     const ranked = order();
     if (!ranked.length) return { result: null, completed, reason: completed ? "none" : "net", detail: netError };
     const best = ranked[0];
@@ -411,10 +408,9 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
       // the artist's own albums, EPs and singles first; then the Cover Art Archive; compilations and remixes last
       for (const p of pictures.filter((p) => p.rank < 3).slice(0, auto ? undefined : 4)) await take(p.url);
       if (!enough && !opts.quickOnly) for (const m of ranked) { if (covers.length >= maxCovers) break; await coversOf(m.rec.releases ?? [], signal, maxCovers, covers, opts.onCover, m.credit); }
-      // MusicBrainz knew the song but has no picture of it: the catalogues may have one
-      if (!covers.length && !opts.quickOnly) await catalogs();
-      for (const p of artOf(best)) await take(p.url);
-      for (const m of ranked) await take(artOf(m)[0]?.url);
+      // MusicBrainz knew the song but has no picture of it: Deezer's compilation is better than nothing (not in the fast pass: the full search follows)
+      for (const p of artOf(best).filter((p) => !opts.quickOnly || p.rank < 3)) await take(p.url);
+      if (!opts.quickOnly) for (const m of ranked) await take(artOf(m)[0]?.url);
     } catch { completed = false; }   // the cover search was cut off: the text and what was found are still a result
     return { result: { ...text, cover: covers[0] ?? "", covers, exact: best.exact, sure, trusted: !best.titleOnly }, completed };
   } catch { completed = false; /* silent by design */ }

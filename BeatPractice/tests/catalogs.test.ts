@@ -1,12 +1,11 @@
 import { lookupTrackEx } from "../src/utils/trackLookup";
 
-// MusicBrainz knows nothing; the two catalogues answer as they would for a Ukrainian song
+// MusicBrainz knows nothing; the catalogue answers as they would for a Ukrainian song
 (globalThis as any).localStorage = { getItem: () => null, setItem: () => {} };
 (globalThis as any).fetch = async (url: string) => {
   const json = (d: unknown) => new Response(JSON.stringify(d));
   if (url.includes("musicbrainz.org")) return json({ recordings: [] });
-  if (url.includes("itunes.apple.com")) return json({ results: [{ artistName: "Карна", trackName: "Party на Прикарпатті" }] });
-  if (url.includes("api.deezer.com")) return json({ data: [{ artist: { name: "KARNA" }, title: "Party на Прикарпатті", album: {} }] });
+  if (url.includes("api.deezer.com")) return json({ data: [{ artist: { name: "KARNA" }, title: "Party на Прикарпатті", album: {} }, { artist: { name: "Карна" }, title: "Party на Прикарпатті", album: {} }] });
   return new Response("", { status: 404 });
 };
 
@@ -15,24 +14,21 @@ const t = (name: string, ok: boolean, info = "") => { console.log(`${ok ? "PASS"
 (async () => {
   const full = await lookupTrackEx("KARNA - Party на Прикарпатті", new AbortController().signal, { maxCovers: 1 });
   t("artist and title from a catalogue", full.result?.title === "Party на Прикарпатті" && /^(Карна|KARNA)$/.test(full.result?.artist ?? ""), JSON.stringify(full.result));
-  t("sure, although one catalogue writes the artist in Cyrillic", !!full.result?.sure);
+  t("sure, although one answer writes the artist in Cyrillic", !!full.result?.sure);
   const titleOnly = await lookupTrackEx("Party на Прикарпатті", new AbortController().signal, { maxCovers: 1 });
   t("a title alone is offered, not filled in", !!titleOnly.result && !titleOnly.result.sure, JSON.stringify(titleOnly.result));
-  // the picture of the artist's own album wins over a compilation
+  // only a compilation in Deezer: the Cover Art Archive is asked for the album's picture first
   const asked: string[] = [];
   (globalThis as any).fetch = async (url: string) => {
     const json = (d: unknown) => new Response(JSON.stringify(d));
-    if (url.includes("api.deezer.com")) return json({ data: [{ artist: { name: "Marilyn Manson" }, title: "The Beautiful People", album: { title: "Lest We Forget - The Best Of", cover_big: "https://x.dzcdn.net/best.jpg" } }] });
-    if (url.includes("itunes.apple.com")) return json({ results: [
-      { artistName: "Marilyn Manson", trackName: "The Beautiful People", collectionName: "Rock Hits", collectionArtistName: "Various Artists", artworkUrl100: "https://x.mzstatic.com/various100x100.jpg", releaseDate: "1996-01-01" },
-      { artistName: "Marilyn Manson", trackName: "The Beautiful People", collectionName: "Antichrist Superstar", artworkUrl100: "https://x.mzstatic.com/album100x100.jpg", releaseDate: "1996-10-08" },
-    ] });
-    if (url.includes("musicbrainz.org")) return json({ recordings: [] });
+    if (url.includes("api.deezer.com/search")) return json({ data: [{ artist: { name: "Marilyn Manson" }, title: "The Beautiful People", album: { title: "Lest We Forget - The Best Of", cover_big: "https://x.dzcdn.net/best.jpg" } }] });
+    if (url.includes("musicbrainz.org")) return json({ recordings: [{ score: 100, title: "The Beautiful People", "artist-credit": [{ name: "Marilyn Manson" }], releases: [{ id: "r1", title: "Antichrist Superstar", "release-group": { id: "g1", "primary-type": "Album" } }] }] });
     asked.push(url);
     return new Response("", { status: 404 });
   };
   await lookupTrackEx("Marilyn_Manson_-_The_Beautiful_People", new AbortController().signal, { maxCovers: 1 });
-  t("the album's picture is tried first", !!asked[0] && asked[0].includes("album"), asked.join(" "));
+  t("the album's picture is tried before the compilation's", !!asked[0] && asked[0].includes("coverartarchive") && asked.some((u) => u.includes("best.jpg")), asked.join(" "));
+  t("iTunes is not asked", !asked.some((u) => /apple|mzstatic/.test(u)));
   // a person is choosing: a compilation with a name of its own goes last, and the first picture does not wait for MusicBrainz
   (globalThis as any).Image = class { naturalWidth = 500; naturalHeight = 500; onload?: () => void; set src(v: string) { setTimeout(() => this.onload?.(), 0); } };
   let drawn = "";

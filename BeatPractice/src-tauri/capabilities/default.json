@@ -11,9 +11,7 @@
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "https://itunes.apple.com/*" },
         { "url": "https://api.deezer.com/*" },
-        { "url": "https://*.mzstatic.com/*" },
         { "url": "https://*.dzcdn.net/*" }
       ]
     },
