@@ -101,10 +101,11 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
   const word = done ? notice.text : err ? (en ? "Error" : "Помилка") : (en ? "Note" : "До відома");
   const canOpen = done && !!actionLabel && !!onAction && !!notice.trackId && notice.trackId !== openTrackId;
   return (
-    <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"} className={`rounded-xl bg-surface p-3 text-sm ${FRAME[notice.kind]}`}>
-      <div className="mb-1 flex items-center justify-between gap-2">
+    <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"} className={`rounded-xl bg-surface px-3 pt-1.5 pb-3 text-sm ${FRAME[notice.kind]}`}>
+      {/* as low as a click target may be: 24 px (WCAG 2.2, 2.5.8) */}
+      <div className="mb-1.5 flex h-6 items-center justify-between gap-2">
         <p className={`text-xs font-bold ${WORD[notice.kind]}`}>{word}</p>
-        <button type="button" onClick={() => onClose(notice.id)} className={btn.icon} aria-label={en ? "Close" : "Закрити"} title={en ? "Close" : "Закрити"}>
+        <button type="button" onClick={() => onClose(notice.id)} className="-mr-1 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-ink-2 hover:bg-control hover:text-ink" aria-label={en ? "Close" : "Закрити"} title={en ? "Close" : "Закрити"}>
           <X className="w-4 h-4" />
         </button>
       </div>

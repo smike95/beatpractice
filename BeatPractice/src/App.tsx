@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useSmoothProgress } from './utils/smoothProgress';
 import { BC } from './core';
 import { PlaylistPanel, formatDuration } from './components/PlaylistPanel';
 import { BeatPracticeLogo } from './components/BeatPracticeLogo';
@@ -381,7 +382,14 @@ export default function App() {
   // while loading: the status stands where the sections will be; the position of the original (playable during the analysis) where the minimap will be
   const listening = isLoadingAudio && snap?.state === BC.LISTENING;   // opened, not analysed
   const previewable = (snap?.state === BC.ANALYZING || snap?.state === BC.LISTENING) && snap.duration > 0;
-  const openJob = activeTrackId ? player.bgProgress[activeTrackId] : undefined;
+  // the progress of every running analysis, made smooth (the core reports it in big steps)
+  const progress = useSmoothProgress({
+    ...player.bgProgress,
+    ...(player.analysingId ? { [player.analysingId]: player.analysingProgress } : {}),
+    ...(snap?.state === BC.ANALYZING ? { '#open': snap.progress ?? 0 } : {}),
+  });
+  const openShare = progress['#open'] ?? snap?.progress ?? 0;
+  const openJob = activeTrackId && activeTrackId in player.bgProgress ? progress[activeTrackId] : undefined;
   const loadingStatus = listening && activeTrackId ? (
     openJob === undefined ? (
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
@@ -397,7 +405,7 @@ export default function App() {
       <AnalysisProgress lang={lang} phase="analysing" label={lang === 'en' ? 'Analysing the rhythm…' : 'Аналіз ритму…'} progress={openJob} />
     )
   ) : isLoadingAudio ? (
-    <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : (lang === 'en' ? 'Preparing the track…' : 'Готую трек…')} progress={snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null} />
+    <AnalysisProgress lang={lang} phase={snap?.state === BC.ANALYZING ? 'analysing' : 'reading'} label={snap?.state === BC.DECODING ? (lang === 'en' ? 'Decoding…' : analysisStatus) : snap?.state === BC.ANALYZING ? (lang === 'en' ? 'Analysing the rhythm…' : analysisStatus) : (lang === 'en' ? 'Preparing the track…' : 'Готую трек…')} progress={snap?.state === BC.ANALYZING ? openShare : null} />
   ) : null;
   const previewSeek = previewable && snap ? (
     <Slider
@@ -442,7 +450,7 @@ export default function App() {
             isPlaying={isPlaying}
             onAnalyse={(ids) => void player.analyseTracks(ids)}
             onCancelAnalysis={(id, running) => (running ? setStopAsk(id) : player.cancelAnalysis(id))}
-            bgProgress={player.analysingId ? { ...player.bgProgress, [player.analysingId]: player.analysingProgress } : player.bgProgress}
+            bgProgress={progress}
             onSelectTrack={handleSelectTrackFromPlaylist}
             onRemoveTrack={handleRemoveTrackFromPlaylist}
             onOpenAddFiles={openFilesDialog}
@@ -679,7 +687,7 @@ export default function App() {
                 loadingStatus={loadingStatus}
                 bands={player.waveBands}
                 previewSeek={previewSeek}
-                analysisProgress={openJob !== undefined && openJob >= 0 && !player.ready ? openJob : snap?.state === BC.ANALYZING ? (snap.progress ?? 0) : null}
+                analysisProgress={openJob !== undefined && openJob >= 0 && !player.ready ? openJob : snap?.state === BC.ANALYZING ? openShare : null}
                 duration={isLoadingAudio ? (track.duration || snap?.duration || 0) : track.duration}
                 position={currentTime}
                 playing={isPlaying}

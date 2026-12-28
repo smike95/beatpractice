@@ -151,7 +151,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       for (const it of others) {
         const h = itemRefs.current[it.id]?.offsetHeight ?? box.height;
         if (y > top + h / 2) n++;
-        top += h + GAP;
+        top += h + GAP + (it.id === activeTrackId ? 12 : 0);   // the open track stands a little apart
       }
       return n;
     };
@@ -321,7 +321,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
             const isActive = item.id === activeTrackId;
             return (
               <button key={item.id} type="button" onClick={() => onSelectTrack(item)} title={displayName(item)} aria-label={displayName(item)} aria-current={isActive ? 'true' : undefined}
-                className={`relative shrink-0 rounded-xl p-1 cursor-pointer ${isActive ? 'bg-accent/20' : ''}`}>
+                className={`relative shrink-0 rounded-xl p-1 cursor-pointer ${isActive ? 'my-1.5 bg-accent/20' : ''}`}>
                 {coverOf(item, isActive, 'w-10 h-10')}
               </button>
             );
@@ -483,7 +483,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 aria-current={isActive ? 'true' : undefined}
                 className={`relative isolate overflow-hidden p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
                   drag?.id === item.id ? 'opacity-40 !border-accent border-dashed ' : ''}${isActive
-                    ? 'border-accent bg-accent/10 text-ink'
+                    ? '!my-2.5 first:!mt-0 border-accent bg-accent/10 text-ink'
                     : 'bg-canvas/60 hover:bg-control/60 border-line hover:border-outline text-ink-2'
                 }`}
               >
