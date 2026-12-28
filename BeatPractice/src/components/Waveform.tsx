@@ -430,8 +430,10 @@ export function Waveform(props: Props) {
     // bar lines + ruler
     ctx.fillStyle = colors.ruler;
     ctx.fillRect(0, 0, w, RULER_H);
-    const visBars = barTimes.filter((t) => t >= t0 - 1 && t <= t1 + 1).length || 1;
-    const pxPerBar = w / visBars;
+    // from the usual length of a bar in the whole song, not from the bars in sight: their number changes by one while the view moves,
+    // and every other number would come and go
+    const lengths = barTimes.slice(1).map((t, i) => t - barTimes[i]).sort((a, b) => a - b);
+    const pxPerBar = ((lengths[lengths.length >> 1] || t1 - t0) / (t1 - t0)) * w;
     const steps = [1, 2, 4, 5, 8, 10, 16, 20, 25, 50, 100, 200];
     const step = steps.find((s) => pxPerBar * s >= 52) ?? 200;
     ctx.font = canvasFont(16);

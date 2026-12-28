@@ -18,12 +18,12 @@ type ToastProps = {
   trackInfo?: (trackId: string) => NoticeTrack; onClose: (id: number) => void;
 };
 
-/** The colour of the word, of the frame and of the glow around a message, so that it stands out of the page. */
-const WORD: Record<NoticeKind, string> = { success: "text-emerald-500", info: "text-amber-500", error: "text-rose-500" };
+/** The colour of the word and of the frame of a message. Green is the one of the Play button (the word on dark takes the lighter shade to stay readable). */
+const WORD: Record<NoticeKind, string> = { success: "text-emerald-700 dark:text-emerald-500", info: "text-amber-500", error: "text-rose-500" };
 const FRAME: Record<NoticeKind, string> = {
-  success: "border-2 border-emerald-500 shadow-[0_0_22px_rgba(16,185,129,0.45)]",
-  info: "border-2 border-amber-500 shadow-[0_0_22px_rgba(245,158,11,0.45)]",
-  error: "border-2 border-rose-500 shadow-[0_0_22px_rgba(244,63,94,0.45)]",
+  success: "border-2 border-emerald-600 shadow-2xl",
+  info: "border-2 border-amber-500 shadow-2xl",
+  error: "border-2 border-rose-500 shadow-2xl",
 };
 
 /** "3 треки", "5 треків": the Ukrainian forms after a number. */
@@ -102,35 +102,34 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
   const canOpen = done && !!actionLabel && !!onAction && !!notice.trackId && notice.trackId !== openTrackId;
   return (
     <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"} className={`rounded-xl bg-surface p-3 text-sm ${FRAME[notice.kind]}`}>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <p className={`mb-2 text-xs font-bold ${WORD[notice.kind]}`}>{word}</p>
-          <div className="flex items-center gap-3">
-            {notice.title && (
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-control text-ink-3">
-                {track?.cover ? <img src={track.cover} alt="" className="h-full w-full object-cover" /> : <Music className="w-5 h-5" />}
-              </span>
-            )}
-            <div className="min-w-0">
-              {notice.title && <p className="break-words font-bold text-ink">{notice.title}</p>}
-              {!done && <p className="break-words text-xs text-ink-2">{notice.text}</p>}
-              {done && track?.data && (
-                <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
-                  <span>{track.data.duration}</span><span>•</span><span className="font-semibold">{track.data.bpm}</span><span>•</span><span>{track.data.meter}</span>
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <p className={`text-xs font-bold ${WORD[notice.kind]}`}>{word}</p>
         <button type="button" onClick={() => onClose(notice.id)} className={btn.icon} aria-label={en ? "Close" : "Закрити"} title={en ? "Close" : "Закрити"}>
           <X className="w-4 h-4" />
         </button>
       </div>
-      {canOpen && !compact && (
-        <button type="button" className={`${btn.success} mt-3 inline-flex items-center gap-1.5`} onClick={() => { onAction!(notice); onClose(notice.id); }}>
-          {actionLabel}<ArrowRight className="w-4 h-4" />
-        </button>
-      )}
+      {/* the cover, the track and its action in one row */}
+      <div className="flex items-center gap-3">
+        {notice.title && (
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-control text-ink-3">
+            {track?.cover ? <img src={track.cover} alt="" className="h-full w-full object-cover" /> : <Music className="w-5 h-5" />}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          {notice.title && <p className="break-words font-bold text-ink">{notice.title}</p>}
+          {!done && <p className="break-words text-xs text-ink-2">{notice.text}</p>}
+          {done && track?.data && (
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-3">
+              <span>{track.data.duration}</span><span>•</span><span className="font-semibold">{track.data.bpm}</span><span>•</span><span>{track.data.meter}</span>
+            </p>
+          )}
+        </div>
+        {canOpen && !compact && (
+          <button type="button" className={`${btn.success} shrink-0 inline-flex items-center gap-1.5`} onClick={() => { onAction!(notice); onClose(notice.id); }}>
+            {actionLabel}<ArrowRight className="w-4 h-4" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

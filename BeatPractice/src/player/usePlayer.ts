@@ -4,6 +4,7 @@ import type { Notice, NoticeKind } from "../components/Toast";
 import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core";
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
+import { groupTracks } from "../utils/trackGroups";
 import { lookupTrackEx, loadLookupEnabled, type LookupResult } from "../utils/trackLookup";
 import { decodePreviewString, fakePreview, makePreviewString, reducePeaks } from "../utils/wavePreview";
 import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates";
@@ -460,11 +461,11 @@ export function usePlayer() {
   const activeTagView = tagView && tags.some((t) => t.id === tagView) ? tagView : null;   // a deleted tag is no view
   /** The list that is shown (and played in order): the whole playlist, or the tracks of the chosen tag in their own order. */
   const viewList = useMemo(() => {
-    if (!activeTagView) return playlist;
+    if (!activeTagView) return groupTracks(playlist);
     const own = playlist.filter((it) => (it.tags ?? []).includes(activeTagView));
     const order = tagOrder[activeTagView] ?? [];
     const rank = (id: string) => { const k = order.indexOf(id); return k < 0 ? Number.MAX_SAFE_INTEGER : k; };
-    return own.map((it, i) => ({ it, i })).sort((x, y) => rank(x.it.id) - rank(y.it.id) || x.i - y.i).map((x) => x.it);   // tracks without a place keep the playlist order, after the placed ones
+    return groupTracks(own.map((it, i) => ({ it, i })).sort((x, y) => rank(x.it.id) - rank(y.it.id) || x.i - y.i).map((x) => x.it));   // tracks without a place keep the playlist order, after the placed ones
   }, [playlist, tagOrder, activeTagView]);
   const tagOrderRef = useRef(tagOrder);
   tagOrderRef.current = tagOrder;

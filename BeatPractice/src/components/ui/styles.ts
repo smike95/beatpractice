@@ -11,7 +11,7 @@ const compact = "min-h-11 sm:min-h-8 px-3";
 
 export const btn = {
   primary: `${base} ${regular} bg-accent hover:bg-accent-hover text-accent-on`,
-  success: `${base} ${regular} bg-emerald-700 hover:bg-emerald-600 text-white`,
+  success: `${base} ${regular} bg-emerald-600 hover:bg-emerald-500 text-white`,
   danger: `${base} ${regular} bg-rose-600 hover:bg-rose-500 text-white`,
   neutral: `${base} ${regular} border track-edit-btn`,
   compact: `${base} ${compact} border track-edit-btn shrink-0`,

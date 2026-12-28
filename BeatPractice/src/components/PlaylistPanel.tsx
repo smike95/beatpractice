@@ -7,6 +7,7 @@ import { Language, translations } from '../i18n';
 import { displayName } from '../player/usePlayer';
 import { Modal } from './ui/Modal';
 import { formatBpmRange } from '../utils/bpm';
+import { groupTracks, isNotAnalysed } from '../utils/trackGroups';
 import { btn } from './ui/styles';
 import { ManageTagsDialog, TrackTagsDialog } from './TagDialogs';
 
@@ -71,8 +72,9 @@ const queuePlace = (bg: Record<string, number>, id: string) => Object.keys(bg).f
 const hasData = (it: PlaylistItem) => it.trackInfo.originalBpm > 0 || !!it.hasStems || it.loops.length > 0 || (it.tags?.length ?? 0) > 0
   || Object.values(it.modeLoops ?? {}).some((m) => m.loops.length > 0) || /\.beatpack$/i.test(it.path);
 
-/** Not analysed yet (a pack brings its analysis with it). */
-const canAnalyse = (it: PlaylistItem) => it.trackInfo.originalBpm <= 0 && !/\.beatpack$/i.test(it.path);
+type SectionKey = 'new' | 'done';
+const NEW_SHOWN = 2;   // the list of tracks still to be analysed is folded to this many, so that there are not two long lists to scroll
+const GAP = 4;         // between the cards, px (space-y-1)
 
 export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   playlist,
@@ -112,7 +114,9 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   // does not work reliably in the app window). Its place in the list moves with the pointer, so it is seen where it will land.
   const listRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [drag, setDrag] = useState<{ id: string; from: number; to: number } | null>(null);
+  const [drag, setDrag] = useState<{ id: string; section: SectionKey; from: number; to: number } | null>(null);
+  const sectionRefs = useRef<Partial<Record<SectionKey, HTMLDivElement | null>>>({});
+  const [allNew, setAllNew] = useState(false);
   const dragged = useRef(false);                 // the click that ends a drag must not open the track
   const endDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => endDrag.current?.(), []);
@@ -132,24 +136,22 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   // the list that is shown: the whole playlist, or the tracks of the chosen tag in the order they have inside that tag
   const inTagView = !!tagView && !!viewList && !!onReorderInTag;
   const base = inTagView ? viewList! : playlist;
-  const onCardDown = (e: React.PointerEvent<HTMLDivElement>, id: string, from: number) => {
+  const onCardDown = (e: React.PointerEvent<HTMLDivElement>, id: string, section: SectionKey, from: number, items: PlaylistItem[]) => {
     dragged.current = false;
     if (e.button !== 0 || query.trim() !== '' || (e.target as Element).closest('button')) return;
     const el = e.currentTarget, x0 = e.clientX, y0 = e.clientY, pointer = e.pointerId;
     const box = el.getBoundingClientRect();
     let ghost: HTMLElement | null = null, to = from;
-    const others = base.filter((it) => it.id !== id);
+    const others = items.filter((it) => it.id !== id);   // a card moves inside its own section
     const place = (y: number) => {
-      const list = listRef.current;
-      if (!list) return from;
+      const holder = sectionRefs.current[section];
+      if (!holder) return from;
       // counted from the heights of the other tiles, not from where they are now: the moving gap must not push the target back and forth
-      let top = list.getBoundingClientRect().top - list.scrollTop, n = 0;
+      let top = holder.getBoundingClientRect().top, n = 0;
       for (const it of others) {
-        const tile = itemRefs.current[it.id];
-        const h = tile?.offsetHeight ?? box.height;
-        const extra = it.id === activeTrackId && tile ? Math.max(0, parseFloat(getComputedStyle(tile).marginBottom) - 8) * 2 : 0;
-        if (y > top + extra / 2 + h / 2) n++;
-        top += h + 8 + extra;
+        const h = itemRefs.current[it.id]?.offsetHeight ?? box.height;
+        if (y > top + h / 2) n++;
+        top += h + GAP;
       }
       return n;
     };
@@ -174,7 +176,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         else if (ev.clientY > r.bottom - 24) list.scrollTop += 14;
       }
       to = place(ev.clientY);
-      setDrag({ id, from, to });
+      setDrag({ id, section, from, to });
     };
     const stop = () => {
       window.removeEventListener('pointermove', move);
@@ -190,7 +192,8 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       if (ev.pointerId !== pointer) return;
       const moved = !!ghost && to !== from;
       stop();
-      if (moved) (inTagView ? onReorderInTag! : onReorder)(from, to);
+      // the places inside the section, turned into the places in the whole list
+      if (moved) (inTagView ? onReorderInTag! : onReorder)(base.findIndex((it) => it.id === items[from].id), base.findIndex((it) => it.id === items[to].id));
     };
     const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape') stop(); };
     endDrag.current?.();
@@ -213,15 +216,17 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   const tagCounts: Record<string, number> = {};
   playlist.forEach((it) => (it.tags ?? []).forEach((id) => { tagCounts[id] = (tagCounts[id] ?? 0) + 1; }));
   const filtered = q !== '';
-  const visible = base
-    .map((item, index) => ({ item, index }))
-    .filter(({ item }) => q === '' || displayName(item).toLowerCase().includes(q));
-  // while a tile is carried, the list already shows it in its new place
-  const shown = [...visible];
-  if (drag && !filtered) {
-    const [moved] = shown.splice(drag.from, 1);
-    if (moved) shown.splice(drag.to, 0, moved);
-  }
+  const visible = groupTracks(base)
+    .filter((item) => q === '' || displayName(item).toLowerCase().includes(q))
+    .map((item) => ({ item }));
+  // two sections: still to be analysed, and analysed. The first is folded (not while searching and not in the list of a tag: there all is shown)
+  const sections = (['new', 'done'] as SectionKey[]).map((key) => {
+    const all = visible.map((v) => v.item).filter((it) => isNotAnalysed(it) === (key === 'new'));
+    const foldable = key === 'new' && !filtered && !inTagView && all.length > NEW_SHOWN;
+    const items = foldable && !allNew ? all.filter((it, i) => i < NEW_SHOWN || it.id === activeTrackId) : all;
+    return { key, all, items, foldable };
+  }).filter((sec) => sec.all.length > 0);
+  const waiting = playlist.filter((it) => isNotAnalysed(it) && !(bgProgress && it.id in bgProgress));
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (q !== '' && visible.length > 0) onSelectTrack(visible[0].item);
@@ -311,13 +316,12 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         <div className="shrink-0 pb-2 text-center text-[11px] font-black leading-[1.05] tracking-tight text-ink pointer-events-none select-none" data-tauri-drag-region aria-label="BeatPractice">
           Beat<br />Practice
         </div>
-        {/* the list is as wide as the whole strip (the strip's own padding is taken back), so the light around the open track is not cut off */}
-        <div className="-mx-3 flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto py-1" style={{ width: 'calc(100% + 1.5rem)' }}>
-          {base.map((item) => {
+        <div className="-mx-3 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-1" style={{ width: 'calc(100% + 1.5rem)' }}>
+          {groupTracks(base).map((item) => {
             const isActive = item.id === activeTrackId;
             return (
               <button key={item.id} type="button" onClick={() => onSelectTrack(item)} title={displayName(item)} aria-label={displayName(item)} aria-current={isActive ? 'true' : undefined}
-                className={`relative shrink-0 rounded-xl p-1 cursor-pointer ${isActive ? 'my-2 bg-accent/20 shadow-[0_0_14px_rgb(var(--accent)/0.65)]' : ''}`}>
+                className={`relative shrink-0 rounded-xl p-1 cursor-pointer ${isActive ? 'bg-accent/20' : ''}`}>
                 {coverOf(item, isActive, 'w-10 h-10')}
               </button>
             );
@@ -392,16 +396,6 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         </button>
       </form>
 
-      {(() => {
-        const waiting = playlist.filter((it) => canAnalyse(it) && !(bgProgress && it.id in bgProgress));
-        if (!onAnalyse || waiting.length < 2) return null;
-        return (
-          <button type="button" id="btn-analyse-all" onClick={() => onAnalyse(waiting.map((it) => it.id))}
-            className="mt-2 mb-1 w-full shrink-0 rounded-lg border border-outline bg-control px-3 py-2 text-xs font-semibold text-ink hover:border-accent cursor-pointer">
-            {lang === 'en' ? `Analyse all (${waiting.length})` : `Розпізнати всі (${waiting.length})`}
-          </button>
-        );
-      })()}
       {((hasTags && (playlist.length > 0 || allTags.length > 0)) || playlist.length > 0) && (
         <div className="mt-2 flex shrink-0 flex-wrap items-center gap-1.5" role="group" aria-label={lang === 'en' ? 'Filter by tags' : 'Фільтр за тегами'}>
           {hasTags && allTags.map((tg) => (
@@ -430,7 +424,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       )}
 
       {/* Track List */}
-      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto mt-3 -mx-2 px-2 py-1 space-y-2">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto mt-3 -mx-2 px-2 py-1 space-y-3">
         {playlist.length === 0 ? (
           <div
             onClick={onOpenAddFiles}
@@ -450,7 +444,28 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
         ) : (
           visible.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-ink-3">{lang === 'en' ? 'Nothing found' : 'Нічого не знайдено'}</p>
-          ) : shown.map(({ item, index }) => {
+          ) : sections.map((sec) => {
+            const cards = [...sec.items];
+            // while a tile is carried, the list already shows it in its new place
+            if (drag && drag.section === sec.key && !filtered) {
+              const [moved] = cards.splice(drag.from, 1);
+              if (moved) cards.splice(drag.to, 0, moved);
+            }
+            const heading = sec.key === 'new' ? (lang === 'en' ? 'To learn' : 'До розбору') : (lang === 'en' ? 'Repertoire' : 'Репертуар');
+            return (
+              <section key={sec.key} id={`playlist-section-${sec.key}`} aria-label={heading}>
+                <div className="mb-1 flex min-h-8 items-center justify-between gap-2 px-1">
+                  <h2 className="text-xs font-bold uppercase tracking-wide text-ink-3">{heading} <span className="ml-1 font-mono text-ink">{sec.all.length}</span></h2>
+                  {sec.key === 'new' && onAnalyse && waiting.length > 1 && (
+                    <button type="button" id="btn-analyse-all" onClick={() => onAnalyse(waiting.map((it) => it.id))}
+                      className="shrink-0 rounded-lg border border-outline bg-control px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer">
+                      {lang === 'en' ? `Analyse all (${waiting.length})` : `Розпізнати всі (${waiting.length})`}
+                    </button>
+                  )}
+                </div>
+                <div ref={(el) => { sectionRefs.current[sec.key] = el; }} className="space-y-1">
+                  {cards.map((item) => {
+            const index = sec.items.indexOf(item);
             const isActive = item.id === activeTrackId;
             return (
               <div
@@ -458,7 +473,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 ref={(el) => { itemRefs.current[item.id] = el; }}
                 id={`playlist-item-${item.id}`}
                 onClick={() => { if (!dragged.current) onSelectTrack(item); dragged.current = false; }}
-                onPointerDown={(e) => onCardDown(e, item.id, index)}
+                onPointerDown={(e) => onCardDown(e, item.id, sec.key, index, sec.items)}
                 onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, id: item.id }); }}
                 onDragStart={(e) => e.preventDefault()}
                 style={{ touchAction: 'pan-y' }}
@@ -468,14 +483,14 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 aria-current={isActive ? 'true' : undefined}
                 className={`relative isolate overflow-hidden p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-2 select-none ${
                   drag?.id === item.id ? 'opacity-40 !border-accent border-dashed ' : ''}${isActive
-                    ? '!my-4 first:!mt-2 border-accent/50 bg-accent/10 text-ink shadow-[0_0_14px_rgb(var(--accent)/0.35)]'
+                    ? 'border-accent bg-accent/10 text-ink'
                     : 'bg-canvas/60 hover:bg-control/60 border-line hover:border-outline text-ink-2'
                 }`}
               >
-                  {/* a track that is not analysed yet is faded; while it is analysed the normal look spreads over the tile from the left */}
-                  {item.trackInfo.originalBpm <= 0 && (
-                    <span aria-hidden="true" data-analysis-veil className="pointer-events-none absolute inset-y-0 right-0 z-10 bg-surface/60 transition-[width] duration-500"
-                      style={{ width: `${100 - Math.round(Math.max(0, bgProgress?.[item.id] ?? 0) * 100)}%` }} />
+                  {/* while a track is analysed, a light fill spreads over its tile from the left (behind the text) */}
+                  {(bgProgress?.[item.id] ?? -1) >= 0 && (
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-accent/15 transition-[width] duration-500"
+                      style={{ width: `${Math.round(bgProgress![item.id] * 100)}%` }} />
                   )}
                 <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   {/* Play or active animated icon */}
@@ -495,7 +510,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
 
                   {/* Song Details */}
                   <div className="min-w-0 flex-1">
-                    <p className={`text-xs font-bold truncate ${isActive ? 'font-black text-ink' : 'text-ink-2'}`}>
+                    <p className={`text-xs truncate text-ink ${isActive ? 'font-black' : 'font-bold'}`}>
                       {displayName(item)}
                     </p>
                     <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
@@ -530,7 +545,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     )}
                   </div>
                 </div>
-                {onAnalyse && canAnalyse(item) && !(bgProgress && item.id in bgProgress) && (
+                {onAnalyse && isNotAnalysed(item) && !(bgProgress && item.id in bgProgress) && (
                   <button type="button" id={`analyse-${item.id}`}
                     onClick={(e) => { e.stopPropagation(); onAnalyse([item.id]); }}
                     onPointerDown={(e) => e.stopPropagation()}
@@ -548,6 +563,16 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 )}
 
               </div>
+            );
+                  })}
+                </div>
+                {sec.foldable && (
+                  <button type="button" id="btn-toggle-new" aria-expanded={allNew} onClick={() => setAllNew((v) => !v)}
+                    className="mt-1 w-full rounded-lg px-3 py-1.5 text-xs font-semibold text-ink-2 hover:bg-control hover:text-ink cursor-pointer">
+                    {allNew ? (lang === 'en' ? 'Show less' : 'Згорнути') : (lang === 'en' ? `Show ${sec.all.length - sec.items.length} more` : `Показати ще ${sec.all.length - sec.items.length}`)}
+                  </button>
+                )}
+              </section>
             );
           })
         )}

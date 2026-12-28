@@ -572,10 +572,10 @@ export default function App() {
                   id="btn-main-play-pause"
                   onClick={handleTogglePlay}
                   disabled={isLoadingAudio && !previewable}
-                  className={`h-12 w-32 px-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg cursor-pointer ${
+                  className={`h-12 w-32 px-3 rounded-xl font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                     isPlaying
-                      ? 'bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-[#1d1d1f] shadow-amber-400/30'
-                      : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
+                      ? 'bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-[#1d1d1f]'
+                      : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}
                   title="Відтворення / Пауза (Пробіл)"
                 >
