@@ -3,7 +3,7 @@
  * They do not allow requests from a web page, so inside the app the request goes through the HTTP plugin of Tauri
  * (only to the addresses listed in src-tauri/capabilities).
  */
-export interface CatalogTrack { artist: string; title: string; cover: string; rank: number; year: number }
+export interface CatalogTrack { artist: string; title: string; cover: string; rank: number; year: number; albumId?: string }
 
 /**
  * How good the picture of a release is likely to be for a song, the lower the better: 0 the artist's own album, 1 an EP,
@@ -73,8 +73,18 @@ export async function deezer(term: string, signal: AbortSignal): Promise<Catalog
   if (data?.error) throw new Error("deezer " + data.error.message);
   return (data?.data ?? []).map((x: any) => ({
     artist: String(x.artist?.name ?? ""), title: String(x.title ?? ""), cover: String(x.album?.cover_big ?? ""),
-    rank: coverRank(String(x.album?.title ?? ""), "", String(x.title ?? "")), year: 9999,   // Deezer's search does not tell the year
+    rank: coverRank(String(x.album?.title ?? ""), "", String(x.title ?? "")), year: 9999, albumId: x.album?.id ? String(x.album.id) : undefined,   // the search does not tell the year: see deezerAlbum
   }));
+}
+
+/** What Deezer's search does not tell about an album: whose it is, whether it is a compilation, when it came out. null = no answer. */
+export async function deezerAlbum(id: string, signal: AbortSignal): Promise<{ title: string; artist: string; compilation: boolean; year: number } | null> {
+  try {
+    const r = await webFetch(`https://api.deezer.com/album/${encodeURIComponent(id)}`, { signal });
+    const d: any = r.ok ? await r.json() : null;
+    if (!d?.title) return null;
+    return { title: String(d.title), artist: String(d.artist?.name ?? ""), compilation: d.record_type === "compile", year: Number(String(d.release_date ?? "").slice(0, 4)) || 9999 };
+  } catch { return null; }
 }
 
 /** Both catalogues at once; `failed` = at least one did not answer. */

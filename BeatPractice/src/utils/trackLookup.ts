@@ -12,7 +12,7 @@
  * Privacy: only the cleaned artist and title go to the internet, never the file or its path; the switch is in Settings.
  */
 
-import { deezer, limitedFetch, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
+import { coverRank, deezer, deezerAlbum, limitedFetch, searchCatalogs, webFetch, type CatalogTrack } from "./catalogs";
 export interface Candidate { artist: string; title: string; weak?: boolean }   // weak: the split into artist and title is only a guess ("artist-title" with no spaces)
 export interface LookupResult { artist: string; title: string; cover: string; covers: string[]; exact: boolean; sure: boolean; trusted: boolean }   // trusted: the artist is in the file name too; cover: the first of covers (data URLs), or ""; exact: the name in the database is the file name word for word
 
@@ -225,8 +225,10 @@ async function coversOf(releases: any[], signal: AbortSignal, max: number, have:
     if (g.rid) urls.push(`https://coverartarchive.org/release/${g.rid}/front-500`);
   }
   for (let i = 0; i < urls.length && have.length < max; i += 4) {
-    const got = await Promise.all(urls.slice(i, i + 4).map((u) => tryImage(u, signal)));
-    for (const c of got) if (c && !have.includes(c) && have.length < max) { have.push(c); onCover?.(c, have); }
+    // asked together, given out in their order: a picture is shown as soon as it and those before it are here
+    const got = urls.slice(i, i + 4).map((u) => tryImage(u, signal));
+    got.forEach((p) => p.catch(() => {}));
+    for (const p of got) { const c = await p; if (c && !have.includes(c) && have.length < max) { have.push(c); onCover?.(c, have); } }
   }
 }
 
@@ -319,14 +321,45 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
         if (!old || score > old.score) good.set(key, { rec, credit, score, exact, covered, extra, matched, titleOnly, cover: rec.catalog ?? old?.cover });
       };
     // every picture the catalogues offer for a song (by artist + title), to choose the best one from
-    const art = new Map<string, { url: string; rank: number; year: number }[]>();
+    const art = new Map<string, { url: string; rank: number; year: number; albumId?: string }[]>();
     const keyOf = (m: { credit: string; rec: any }) => latin(norm(m.credit + " " + m.rec.title));
     const fromCatalog = (t: CatalogTrack) => {
       consider({ title: t.title, "artist-credit": [{ name: t.artist }], score: 100, releases: [], catalog: t.cover, fromCatalog: true });
       const key = latin(norm(t.artist + " " + t.title));
-      if (t.cover) art.set(key, [...(art.get(key) ?? []), { url: t.cover, rank: t.rank, year: t.year }]);
+      if (t.cover) art.set(key, [...(art.get(key) ?? []), { url: t.cover, rank: t.rank, year: t.year, albumId: t.albumId }]);
     };
     const artOf = (m: { credit: string; rec: any }) => [...(art.get(keyOf(m)) ?? [])].sort((a, b) => a.rank - b.rank || a.year - b.year);
+    // a compilation with a name of its own looks like any album in the search: the album itself tells, so its picture goes last
+    const refine = async (m: { credit: string; rec: any }) => {
+      const list = art.get(keyOf(m)) ?? [];
+      const ids = Array.from(new Set(artOf(m).map((p) => p.albumId).filter(Boolean) as string[])).slice(0, 8);
+      const mine = sig(words(m.credit));
+      await Promise.all(ids.map(async (id) => {
+        const al = await deezerAlbum(id, signal);
+        if (!al) return;
+        const others = al.artist && !sig(words(al.artist)).some((w) => mine.some((v) => sameWord(w, v)));   // "Various Artists" and the like
+        const rank = coverRank(al.title, al.artist, String(m.rec.title)) + (al.compilation ? 6 : 0) + (others ? 20 : 0);
+        for (const p of list) if (p.albumId === id) { p.rank = rank; p.year = al.year; }
+      }));
+      if (signal.aborted) throw new Error("aborted");
+    };
+    const covers: string[] = [];
+    const asked = new Map<string, Promise<string>>();   // every picture is downloaded once
+    const image = (url: string) => { let p = asked.get(url); if (!p) { p = tryImage(url, signal); p.catch(() => {}); asked.set(url, p); } return p; };
+    /** Downloads the pictures together and takes them in their order. */
+    const takeAll = async (urls: string[]) => {
+      const got = urls.map(image);
+      for (const p of got) {
+        const c = await p;
+        if (c && covers.length < maxCovers && !covers.includes(c)) { covers.push(c); opts.onCover?.(c, covers); }
+      }
+    };
+    /** A person is choosing and waiting: what is already known of the song's pictures is shown at once, the slow sources go on after. */
+    const showNow = async () => {
+      const m = order()[0];
+      if (auto || !m || m.titleOnly) return;
+      await takeAll(artOf(m).filter((p) => p.rank < 3).slice(0, 4).map((p) => p.url));
+    };
     let catalogTracks: CatalogTrack[] | null = null;
     let quick: CatalogTrack[] | undefined;
     const catalogs = async () => {
@@ -342,6 +375,10 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     try {
       quick = await deezer(free(input), signal);
       for (const t of quick) fromCatalog(t);
+      const m = order()[0];
+      if (m) await refine(m);
+      await showNow();
+      if (!auto) { await catalogs(); await showNow(); }
     } catch { if (signal.aborted) throw new Error("aborted"); }
     let soon = order();
     let enough = auto && !!soon[0] && isSure(soon[0], soon[1]);
@@ -362,13 +399,11 @@ export async function lookupTrackEx(fileName: string, signal: AbortSignal, opts:
     const text = { artist: best.credit, title: String(best.rec.title) };
     const sure = isSure(best, ranked[1]);
     opts.onText?.({ ...text, exact: best.exact, sure });   // the text is known now; the covers may still take a while
-    const covers: string[] = [];
     try {
       // the releases of the best answer first, then those of the others (the same song as a single, on an album, on a compilation...)
       const take = async (url?: string) => {
         if (!url || covers.length >= maxCovers) return;
-        const c = await tryImage(url, signal);
-        if (c && !covers.includes(c)) { covers.push(c); opts.onCover?.(c, covers); }
+        await takeAll([url]);
       };
       // a person who chooses is shown what every source has
       if (!auto) await catalogs();

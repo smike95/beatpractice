@@ -128,5 +128,5 @@ export function loopColor(index: number, isDark: boolean): { solid: string; fill
 /** Names of the metronome sounds, in the order of the core: [Ukrainian, English]. */
 export const CLICK_SOUND_NAMES: Array<[string, string]> = [
   ["Класичний", "Classic"], ["Дерев’яний блок", "Wood block"], ["Хай-хет", "Hi-hat"],
-  ["Рім-клік", "Rim click"], ["Ковбел", "Cowbell"], ["Електронний біп", "Electronic beep"],
+  ["Рім-клік", "Rim click"], ["Ковбел", "Cowbell"], ["Електронний біп", "Electronic beep"], ["Барабанні палички", "Drumsticks"],
 ];

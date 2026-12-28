@@ -103,7 +103,7 @@ public:
     long loopWraps() const;
 
     // Metronome sound: 0 classic, 1 wood block, 2 hi-hat, 3 rim click, 4 cowbell, 5 electronic beep.
-    static constexpr int kClickSounds = 6;
+    static constexpr int kClickSounds = 7;
     static int clickSoundCount() { return kClickSounds; }
     void setClickSound(int id);
     // Half-beat clicks: 0 = off, 1 = one extra, quieter click exactly halfway between every two beats (also in the click-only metronome).

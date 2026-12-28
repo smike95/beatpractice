@@ -22,7 +22,7 @@ int main() {
     BeatMap map = makeMap();
     std::vector<float> silent(2 * SR * 30, 0.f);
 
-    expect(PlaybackEngine::clickSoundCount() == 6, "six metronome sounds");
+    expect(PlaybackEngine::clickSoundCount() == 7, "seven metronome sounds");
 
     // 1) every sound: audible at each beat, silent between, never clipping, finite; accent louder-or-different
     for (int id = 0; id < PlaybackEngine::clickSoundCount(); ++id) {

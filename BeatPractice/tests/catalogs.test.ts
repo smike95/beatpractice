@@ -33,6 +33,36 @@ const t = (name: string, ok: boolean, info = "") => { console.log(`${ok ? "PASS"
   };
   await lookupTrackEx("Marilyn_Manson_-_The_Beautiful_People", new AbortController().signal, { maxCovers: 1 });
   t("the album's picture is tried first", !!asked[0] && asked[0].includes("album"), asked.join(" "));
+  // a person is choosing: a compilation with a name of its own goes last, and the first picture does not wait for MusicBrainz
+  (globalThis as any).Image = class { naturalWidth = 500; naturalHeight = 500; onload?: () => void; set src(v: string) { setTimeout(() => this.onload?.(), 0); } };
+  let drawn = "";
+  const blobs = new Map<string, string>();
+  URL.createObjectURL = (b: any) => { const u = "blob:" + blobs.size; void b.text().then((x: string) => blobs.set(u, x.slice(0, 10).trim())); return u; };
+  URL.revokeObjectURL = () => {};
+  (globalThis as any).document = { createElement: () => ({ getContext: () => ({ drawImage: (i: any) => { drawn = "x"; } }), toDataURL: () => "data:" + last.shift() }) };
+  const last: string[] = [];
+  const picture = (name: string) => new Response(new Blob([name.padEnd(10) + "0".repeat(3000)], { type: "image/jpeg" }));
+  (globalThis as any).fetch = async (url: string) => {
+    const json = (d: unknown) => new Response(JSON.stringify(d));
+    if (url.includes("/album/1")) return json({ title: "Loud Nineties", record_type: "compile", release_date: "1996-01-01", artist: { name: "Various Artists" } });
+    if (url.includes("/album/2")) return json({ title: "Antichrist Superstar", record_type: "album", release_date: "1996-10-08", artist: { name: "Marilyn Manson" } });
+    if (url.includes("api.deezer.com/search")) return json({ data: [
+      { artist: { name: "Marilyn Manson" }, title: "The Beautiful People", album: { id: 1, title: "Loud Nineties", cover_big: "https://x.dzcdn.net/various.jpg" } },
+      { artist: { name: "Marilyn Manson" }, title: "The Beautiful People", album: { id: 2, title: "Antichrist Superstar", cover_big: "https://x.dzcdn.net/album.jpg" } },
+    ] });
+    if (url.includes("dzcdn.net")) { const n = url.includes("album") ? "album" : "various"; last.push(n); return picture(n); }
+    if (url.includes("musicbrainz.org")) return new Promise<Response>(() => {});   // never answers
+    return json({ results: [] });
+  };
+  const ac = new AbortController();
+  const begun = Date.now();
+  const got = await new Promise<string>((resolve) => {
+    void lookupTrackEx("Marilyn_Manson_-_The_Beautiful_People", ac.signal, { maxCovers: 8, onCover: (c) => resolve(c) });
+    setTimeout(() => resolve("nothing"), 5000);
+  });
+  ac.abort();
+  t("the first cover is the album's, before MusicBrainz answers", got === "data:album" && Date.now() - begun < 2000, `${got} ${Date.now() - begun} ms`);
   if (failed) process.exit(1);
   console.log("ALL PASSED");
+  process.exit(0);
 })();

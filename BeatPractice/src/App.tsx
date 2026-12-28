@@ -538,7 +538,7 @@ export default function App() {
                           <span className="text-accent-text">{lang === 'en' ? 'Variable' : 'Змінний'}</span>: {track.meterLabels.join(', ')}
                         </strong>
                       ) : (
-                        <strong className="text-ink-2">{track ? (track.meterLabels[0] ?? track.timeSignature) : '4/4'}</strong>
+                        <strong className="text-ink-2">{track && !notAnalysed ? (track.meterLabels[0] ?? track.timeSignature) : '—'}</strong>
                       )}
                     </span>
                     {track && (
@@ -633,7 +633,7 @@ export default function App() {
                   lang={lang}
                   enabled={metronomeConfig.enabled}
                   onToggle={() => setMetronomeConfig(prev => ({ ...prev, enabled: !prev.enabled }))}
-                  meter={track?.timeSignature || '4/4'}
+                  meter={notAnalysed ? '—' : track?.timeSignature || '4/4'}
                   beatsPerBar={currentBeatsPerBar}
                   activeBeat={!notAnalysed && (isPlaying || countInRemaining !== null) ? currentBeat % currentBeatsPerBar : -1}
                   accent={metronomeConfig.accentFirstBeat}
