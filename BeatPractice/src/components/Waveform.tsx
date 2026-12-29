@@ -2,7 +2,7 @@ import { drawWave, makeWaveShape, waveShades } from "../utils/waveShape";
 import { InfoTip } from "./ui/InfoTip";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { WaveFill } from "./WaveFill";
-import { SmoothHeight } from "./ui/SmoothHeight";
+import { SectionsStrip } from "./SectionsStrip";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, LocateFixed, Pencil, Power, Trash2 } from "lucide-react";
 import { SongData } from "../core";
 import { LoopRange, LoopSlot, barsText, loopColor, loopLabel } from "../types";
@@ -17,7 +17,8 @@ interface Props {
   bands?: number[] | null;          // low / middle / high loudness for every peak: the detailed picture
   song: SongData | null;
   loading?: boolean;                 // the track is being loaded: the place of the waveform shows the bars appearing
-  analysisProgress?: number | null;  // 0..1 while this track is being analysed: a see-through fill over the waveform
+  analysisProgress?: number | null;  // 0..1 while this track is being analysed: a see-through fill over the minimap
+  trackKey?: string | null;          // the track on the screen: a new one is followed again
   loadWave?: { values: number[]; fake: boolean } | null;   // the picture that is drawn while loading
   loadingStatus?: React.ReactNode;   // the message and the percent, in the place of the sections
   previewSeek?: React.ReactNode;     // while the original can already be played: its position bar, in the place of the minimap
@@ -137,7 +138,7 @@ export function Waveform(props: Props) {
   const { bands = null } = props;
   const shape = useMemo(() => (bands ? makeWaveShape(bands) : null), [bands]);
   const { song, duration, position, playing, barTimes, sections, loop, loops, activeLoop, selectedLoop, speed, isDark, currentBeat, beatsPerBar, lang } = props;
-  const { stemPeaks, stemGains, loading = false, analysisProgress = null, loadWave = null, loadingStatus = null, previewSeek = null } = props;
+  const { stemPeaks, stemGains, loading = false, trackKey = null, analysisProgress = null, loadWave = null, loadingStatus = null, previewSeek = null } = props;
   const { onSeek, onDragLoop, onUpdateLoop, onJumpBar, maxLoops, onRemoveLoop, onActivateLoop } = props;
   const sp = speed > 0 ? speed : 1;
   // A track that is not analysed yet (or whose analysis has just ended) has no beats, but its sound is read: it is drawn, zoomed
@@ -148,6 +149,7 @@ export function Waveform(props: Props) {
   const [zoom, setZoom] = useState(1);
   const [viewStartS, setViewStart] = useState(0);   // the window start as stored; `viewStart` below is the one actually drawn
   const [follow, setFollow] = useState(true);
+  const hand = useRef({ held: false, until: 0 });   // the person is moving the scrollbar
   const [dragSel, setDragSel] = useState<{ a: number; b: number } | null>(null);
 
   const mainRef = useRef<HTMLCanvasElement>(null);
@@ -212,9 +214,11 @@ export function Waveform(props: Props) {
     const want = (viewStart / duration) * el.scrollWidth;
     if (Math.abs(el.scrollLeft - want) > 1) el.scrollLeft = want;
   }, [viewStart, zoom, duration, mainW]);
+  // another track, or playing is started: the view goes with the position again, wherever it was scrolled to before
+  useEffect(() => { hand.current = { held: false, until: 0 }; setFollow(true); }, [trackKey]);
+  useEffect(() => { if (playing) { hand.current.until = 0; setFollow(true); } }, [playing]);
   // Only a scroll made by the person counts. The app's own scrolling while it follows reports itself late, and so does a change of the
   // width: such events must not switch the following off.
-  const hand = useRef({ held: false, until: 0 });
   const touched = () => { hand.current.until = performance.now() + 400; };
   const grab = () => {
     hand.current.held = true;
@@ -767,8 +771,12 @@ export function Waveform(props: Props) {
           <span className="text-xs font-mono text-ink-3">/ {fmt(duration / sp)}</span>
         </div>
 
+        {/* between the clock and the bar buttons: the status while loading, then the sections */}
+        {!song && loading ? <div id="sections-block" className="flex h-10 min-w-[11rem] flex-1 items-center overflow-hidden">{loadingStatus}</div>
+          : sections.length > 0 ? <SectionsStrip key={trackKey ?? ''} sections={sections} position={position} lang={lang} onSeek={onSeek} /> : null}
+
         <div className="ml-auto flex shrink-0 h-10 items-center gap-1.5 bg-canvas border border-line rounded-xl px-1 select-none">
-          <button className={btn} disabled={!song} onClick={() => onJumpBar(-1)} title={L("Такт назад (←)", "Previous bar (←)")}>
+          <button className={`${btn} !pl-1 !pr-2.5`} disabled={!song} onClick={() => onJumpBar(-1)} title={L("Такт назад (←)", "Previous bar (←)")}>
             <span className="inline-flex items-center justify-center gap-0.5"><ChevronLeft className="icon-sm" />{L("Такт", "Bar")}</span>
           </button>
           <span className="px-2 text-xs text-ink-2 inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -777,41 +785,11 @@ export function Waveform(props: Props) {
             <span className="text-ink-4">•</span>
             <strong className="font-mono text-emerald-500">{song ? `${currentBeat + 1}/${beatsPerBar}` : "—"}</strong>
           </span>
-          <button className={btn} disabled={!song} onClick={() => onJumpBar(1)} title={L("Такт вперед (→)", "Next bar (→)")}>
+          <button className={`${btn} !pl-2.5 !pr-1`} disabled={!song} onClick={() => onJumpBar(1)} title={L("Такт вперед (→)", "Next bar (→)")}>
             <span className="inline-flex items-center justify-center gap-0.5">{L("Такт", "Bar")}<ChevronRight className="icon-sm" /></span>
           </button>
         </div>
       </div>
-
-      {/* sections */}
-      {/* one block of one height: the status while loading, then the sections (also a single one) */}
-      {(loading || sections.length > 0) && (
-        <SmoothHeight>
-        <div id="sections-block" className="flex min-h-[50px] items-center gap-2 flex-wrap rounded-xl bg-canvas/60 border border-line px-3 py-2">
-          {!song && loading ? loadingStatus : (<>
-          <span className="text-xs font-semibold text-ink-3">{L("Секції:", "Sections:")}</span>
-          {sections.map((s, i) => {
-            const active = position >= s.startTime && position < s.endTime;
-            return (
-              <button
-                key={i}
-                onClick={() => onSeek(s.loopStart)}
-                title={`${L("Такти", "Bars")} ${s.firstBar}–${s.lastBar}, ${fmt(s.startTime / sp)}`}
-                className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-2 border-[3px] cursor-pointer transition-colors bg-control text-ink-2 hover:bg-control-hover ${
-                  active ? "border-accent" : "border-transparent"
-                }`}
-              >
-                <span className="w-2 h-2 rounded-full bg-accent" />
-                <span>{sections.length === 1 ? L("Весь трек", "Whole track") : `${L("Секція", "Section")} ${i + 1}`}</span>
-                <span className="font-mono text-xs opacity-80">{s.label}</span>
-                {s.bpm > 0 && <span className="font-mono text-xs text-accent-text">{Math.round(s.bpm)}</span>}
-              </button>
-            );
-          })}
-          </>)}
-        </div>
-        </SmoothHeight>
-      )}
 
       {/* minimap */}
       <div>
@@ -820,6 +798,11 @@ export function Waveform(props: Props) {
           <span className="font-mono">{totalBars ? `${barsText(totalBars, lang)} (${fmt(duration / sp)})` : ""}</span>
         </div>
         <div ref={miniBox} className="relative rounded-lg overflow-hidden bg-canvas border border-line">
+          {analysisProgress !== null && (
+            <div id="wave-analysis-fill" role="progressbar" aria-label={L("Розпізнавання треку", "Analysing the track")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(analysisProgress * 100)}
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 transition-[width] duration-500 ease-linear"
+              style={{ width: `${Math.max(0, Math.min(1, analysisProgress)) * 100}%`, background: `rgb(${accent} / 0.3)` }} />
+          )}
           {!view && previewSeek && <div className="absolute inset-0 flex items-center px-3">{previewSeek}</div>}
           <canvas
             ref={miniRef}
@@ -909,11 +892,6 @@ export function Waveform(props: Props) {
             <LocateFixed className="w-6 h-6" />
             {L("Стежити", "Follow")}
           </button>
-        )}
-        {analysisProgress !== null && (
-          <div id="wave-analysis-fill" role="progressbar" aria-label={L("Розпізнавання треку", "Analysing the track")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(analysisProgress * 100)}
-            className="absolute left-0 bottom-0 pointer-events-none transition-[width] duration-500 ease-linear"
-            style={{ top: RULER_H, width: `${Math.max(0, Math.min(1, analysisProgress)) * 100}%`, background: `rgb(${accent} / 0.22)` }} />
         )}
         {!view && (loading
           ? (

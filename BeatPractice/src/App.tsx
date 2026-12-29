@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { call } from './platform';
 import { useSmoothProgress } from './utils/smoothProgress';
 import { BC } from './core';
 import { PlaylistPanel, formatDuration } from './components/PlaylistPanel';
@@ -295,6 +296,10 @@ export default function App() {
     ...(player.analysingId ? { [player.analysingId]: player.analysingProgress } : {}),
     ...(player.snap?.state === BC.ANALYZING ? { '#open': player.snap.progress ?? 0 } : {}),
   });
+  // while an analysis or a separation runs the computer must not fall asleep (the screen may switch off)
+  const working = Object.keys(player.bgProgress).length > 0 || !!player.analysingId || player.stemsState === 1;
+  useEffect(() => { void call('keep_awake', { on: working }).catch(() => {}); }, [working]);
+
   // Keyboard: Space = play/pause, M = metronome on / off, ←/→ = previous/next bar (5 seconds while the track is not analysed)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -396,12 +401,12 @@ export default function App() {
   const openJob = activeTrackId && activeTrackId in player.bgProgress ? progress[activeTrackId] : undefined;
   const loadingStatus = listening && activeTrackId ? (
     openJob === undefined ? (
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         <button type="button" id="btn-analyse-track" className={uiBtn.primary} onClick={() => void player.analyseTracks([activeTrackId])}>{lang === 'en' ? 'Analyse' : 'Розпізнати'}</button>
-        <span className="text-xs text-ink-3">{lang === 'en' ? 'Tempo, bars and loops appear after the analysis' : 'Темп, такти й цикли з’являться після розпізнавання'}</span>
+        <span className="line-clamp-2 min-w-0 text-xs leading-4 text-ink-3">{lang === 'en' ? 'Tempo, bars and loops appear after the analysis' : 'Темп, такти й цикли з’являться після розпізнавання'}</span>
       </div>
     ) : openJob < 0 ? (
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="text-xs font-semibold text-accent-text">{lang === 'en' ? 'Waiting in the queue' : 'Чекає в черзі на розпізнавання'}</span>
         <button type="button" className={uiBtn.secondary} onClick={() => player.cancelAnalysis(activeTrackId)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
       </div>
@@ -689,6 +694,7 @@ export default function App() {
                 loading={isLoadingAudio}
                 loadWave={player.loadWave}
                 loadingStatus={loadingStatus}
+                trackKey={activeTrackId}
                 bands={player.waveBands}
                 previewSeek={previewSeek}
                 analysisProgress={openJob !== undefined && openJob >= 0 && !player.ready ? openJob : snap?.state === BC.ANALYZING ? openShare : null}

@@ -1,3 +1,4 @@
+mod awake;
 mod core;
 
 use core::{Core, BC_ERROR};
@@ -144,6 +145,11 @@ fn with_core<R>(state: &State<AppState>, f: impl FnOnce(&Core) -> R) -> Result<R
 }
 
 /// Called once at start: tries the folder remembered from the previous run.
+#[tauri::command]
+fn keep_awake(on: bool) {
+    awake::set(on);
+}
+
 #[tauri::command]
 fn core_init(app: AppHandle, state: State<AppState>) -> InitInfo {
     if state.core.lock().unwrap().is_some() {
@@ -738,6 +744,7 @@ pub fn run() {
             core_clear_loop,
             core_snap_to_bar,
             core_snap_to_beat,
+            keep_awake,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

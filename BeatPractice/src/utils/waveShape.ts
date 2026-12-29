@@ -22,6 +22,18 @@ export function makeWaveShape(bands: number[]): WaveShape | null {
   return { bands, lo: at(0.02) * 0.5, hi: Math.max(at(0.99), at(0.02) * 0.5 + 1e-6), count };
 }
 
+const layers = new WeakMap<HTMLCanvasElement, CanvasRenderingContext2D>();
+/** An empty canvas of the same height (and a column wider) kept beside `of`. */
+function layerFor(of: HTMLCanvasElement, col: number): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  let g = layers.get(of) ?? null;
+  if (!g) { g = document.createElement("canvas").getContext("2d"); if (!g) return null; layers.set(of, g); }
+  const W = of.width + 2 * col;
+  if (g.canvas.width !== W || g.canvas.height !== of.height) { g.canvas.width = W; g.canvas.height = of.height; }
+  else g.clearRect(0, 0, W, of.height);
+  return g;
+}
+
 /**
  * Draws [tStart, tEnd) into a strip of width w, around the middle of [y0, y0 + h]. `scale(i)` lowers a piece (parts that are switched off).
  *
@@ -35,12 +47,17 @@ export function drawWave(ctx: CanvasRenderingContext2D, shape: WaveShape, shades
   const m0 = ctx.getTransform();
   const dpr = m0.a || 1;
   const pps = (w * dpr) / (tEnd - tStart);                     // device pixels per second of the song
-  const offset = Math.round((tStart - m0.e / pps) * pps);      // the left edge of the canvas on the grid
+  const exact = (tStart - m0.e / pps) * pps;                   // the left edge of the canvas on the grid
+  const offset = Math.floor(exact), frac = exact - offset;     // the part of a pixel: the picture is moved by it, for an even motion
   const col = Math.max(1, Math.round(dpr));                    // width of a column
   const mid = Math.round((y0 + h / 2) * dpr), half = h / 2 - 1;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const last = Math.ceil((offset + w * dpr) / col);
+  // Columns drawn at fractions of a pixel would get pale seams. So they are drawn on whole pixels aside, and that picture is laid
+  // over the canvas shifted by the fraction.
+  const layer = frac > 0.001 ? layerFor(ctx.canvas, col) : null;
+  const g2 = layer ?? ctx;
+  const last = Math.ceil((offset + w * dpr) / col) + 1;
   for (let c = Math.floor(offset / col); c < last; c++) {
     const i0 = Math.max(0, Math.floor(((c * col) / pps) * 100));
     const i1 = Math.max(i0 + 1, Math.floor((((c + 1) * col) / pps) * 100));
@@ -57,8 +74,9 @@ export function drawWave(ctx: CanvasRenderingContext2D, shape: WaveShape, shades
     const sl = Math.sqrt(l), sm = Math.sqrt(m), st = Math.sqrt(t) * 2.5, all = sl + sm + st || 1;
     const inner = (a * sl) / all, middle = inner + (a * sm) / all;
     const x = c * col - offset;
-    const bar = (v: number, shade: string) => { const p = Math.round(v * dpr); if (p > 0) { ctx.fillStyle = shade; ctx.fillRect(x, mid - p, col, p * 2); } };
+    const bar = (v: number, shade: string) => { const p = Math.round(v * dpr); if (p > 0) { g2.fillStyle = shade; g2.fillRect(x, mid - p, col, p * 2); } };
     bar(a, shades[2]); bar(middle, shades[1]); bar(inner, shades[0]);
   }
+  if (layer) ctx.drawImage(layer.canvas, -frac, 0);
   ctx.restore();
 }

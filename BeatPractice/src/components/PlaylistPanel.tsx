@@ -518,7 +518,8 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
           {hasTags && allTags.map((tg) => (
             <button key={tg.id} type="button" aria-pressed={tagView === tg.id}
               onClick={() => onTagView?.(tagView === tg.id ? null : tg.id)}
-              className={`${btn.chip(tagView === tg.id)} rounded-full !min-h-7 sm:!min-h-7 px-2.5`}>
+              // the same look as on the cards of the tracks; the chosen one is filled
+              className={`cursor-pointer rounded-full px-2.5 py-1 text-xs font-semibold leading-4 ${tagView === tg.id ? 'bg-accent text-accent-on' : 'bg-accent/15 text-accent-text hover:bg-accent/25'}`}>
               {tg.name}
             </button>
           ))}

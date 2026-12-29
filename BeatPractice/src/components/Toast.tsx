@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown, Music, X } from "lucide-react";
+import { ChevronDown, Music, X } from "lucide-react";
 import { msg } from "../utils/messages";
-import { btn } from "./ui/styles";
 
 /** error = critical (red frame), info = informational (yellow frame), success = finished well, e.g. decoding (green frame) */
 export type NoticeKind = "info" | "error" | "success";
@@ -126,8 +125,8 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
           )}
         </div>
         {canOpen && !compact && (
-          <button type="button" className={`${btn.success} shrink-0 inline-flex items-center gap-1.5`} onClick={() => { onAction!(notice); onClose(notice.id); }}>
-            {actionLabel}<ArrowRight className="w-4 h-4" />
+          <button type="button" className="h-7 shrink-0 cursor-pointer rounded-lg bg-emerald-600 px-2.5 text-xs font-semibold text-white hover:bg-emerald-500" onClick={() => { onAction!(notice); onClose(notice.id); }}>
+            {actionLabel}
           </button>
         )}
       </div>
