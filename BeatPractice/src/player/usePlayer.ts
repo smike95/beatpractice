@@ -436,18 +436,18 @@ export function usePlayer() {
     setTagOrder((o) => { const { [id]: _gone, ...rest } = o; return rest; });
     setTagViewState((v) => (v === id ? null : v));
   }, []);
-  const toggleItemTag = useCallback((itemId: string, tagId: string) => {
+  /** Puts the tag on all these tracks, or takes it off all of them. */
+  const setTagOnItems = useCallback((itemIds: string[], tagId: string, on: boolean) => {
     setPlaylist((prev) => prev.map((it) => {
-      if (it.id !== itemId) return it;
       const cur = it.tags ?? [];
-      return { ...it, tags: cur.includes(tagId) ? cur.filter((x) => x !== tagId) : [...cur, tagId] };
+      if (!itemIds.includes(it.id) || cur.includes(tagId) === on) return it;
+      return { ...it, tags: on ? [...cur, tagId] : cur.filter((x) => x !== tagId) };
     }));
   }, []);
-  const addTagToItem = useCallback((itemId: string, name: string) => {
+  const addTagToItems = useCallback((itemIds: string[], name: string) => {
     const id = createTag(name);
-    if (!id) return;
-    setPlaylist((prev) => prev.map((it) => (it.id === itemId && !(it.tags ?? []).includes(id) ? { ...it, tags: [...(it.tags ?? []), id] } : it)));
-  }, [createTag]);
+    if (id) setTagOnItems(itemIds, id, true);
+  }, [createTag, setTagOnItems]);
 
   // ---- a tag as a saved list: the tracks that have it, in the order the user gave them inside this tag ----
   const [tagOrder, setTagOrder] = useState<Record<string, string[]>>(loadTagOrder);
@@ -1206,19 +1206,22 @@ export function usePlayer() {
     });
   }, []);
 
-  const removeTrack = useCallback(
-    (id: string, e?: { stopPropagation: () => void }, everything = false) => {
-      e?.stopPropagation();
-      const gone = playlistRef.current.find((p) => p.id === id);
-      const rest = playlistRef.current.filter((p) => p.id !== id);
+  /** Takes the tracks out of the playlist, all in one step (one by one each call would start from the same old list). */
+  const removeTracks = useCallback(
+    (ids: string[], everything = false) => {
+      const gone = playlistRef.current.filter((p) => ids.includes(p.id));
+      const rest = playlistRef.current.filter((p) => !ids.includes(p.id));
+      if (!gone.length) return;
+      playlistRef.current = rest;
       setPlaylist(rest);
-      // the analysis in the queue is not needed any more
-      const job = bgJobs.current.get(id);
-      if (job !== undefined) { bgJobs.current.delete(id); setBgProgress((m) => { const { [id]: _drop, ...left } = m; return left; }); core.bgCancel(job).catch(() => {}); }
+      for (const t of gone) {
+        // the analysis in the queue is not needed any more
+        const job = bgJobs.current.get(t.id);
+        if (job !== undefined) { bgJobs.current.delete(t.id); setBgProgress((m) => { const { [t.id]: _drop, ...left } = m; return left; }); core.bgCancel(job).catch(() => {}); }
+        if (everything) dropRemoved(t.path); else keepRemoved(t);
+      }
       let unloaded: Promise<unknown> = Promise.resolve();
-      if (gone && !everything) keepRemoved(gone);
-      if (gone && everything) dropRemoved(gone.path);
-      if (id === activeId) {
+      if (activeId && ids.includes(activeId)) {
         core.pause().catch(() => {});
         unloaded = core.unload().catch(() => {});
         setSong(null);
@@ -1233,8 +1236,10 @@ export function usePlayer() {
           setActiveId(null);
         }
       }
-      // all data: what the core computed goes too (not while another entry uses the same file); the audio file stays
-      if (gone && everything && !rest.some((p) => p.path === gone.path)) void unloaded.then(() => core.forgetSong(gone.path)).catch((err) => notify(errorText(err), "error"));
+      // all data: what the core computed goes too (not while another entry uses the same file); the audio files stay
+      if (everything) for (const path of new Set(gone.map((t) => t.path))) {
+        if (!rest.some((p) => p.path === path)) void unloaded.then(() => core.forgetSong(path)).catch((err) => notify(errorText(err), "error"));
+      }
     },
     [activeId, openTrack, notify],
   );
@@ -1752,7 +1757,7 @@ export function usePlayer() {
     analysingProgress: snap?.progress ?? 0,
     notices,
     dismissNotice,
-    removeTrack,
+    removeTracks,
     reorderTracks,
     viewList,
     tagView: activeTagView,
@@ -1766,8 +1771,8 @@ export function usePlayer() {
     createTag,
     renameTag,
     deleteTag,
-    toggleItemTag,
-    addTagToItem,
+    setTagOnItems,
+    addTagToItems,
     openFilesDialog,
   };
 }

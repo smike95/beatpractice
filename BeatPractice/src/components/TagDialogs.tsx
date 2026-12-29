@@ -42,33 +42,43 @@ function NewTag(props: { lang: Lang; value: string; onValue: (v: string) => void
 
 /** The tags of one track: switch the existing ones on and off, or make a new one for it. */
 export function TrackTagsDialog(props: {
-  lang: Lang; item: PlaylistItem; tags: PlaylistTag[];
-  onToggle: (itemId: string, tagId: string) => void;
-  onCreateForItem: (itemId: string, name: string) => void;
+  lang: Lang; items: PlaylistItem[]; tags: PlaylistTag[];
+  onSet: (itemIds: string[], tagId: string, on: boolean) => void;
+  onCreateForItems: (itemIds: string[], name: string) => void;
   onClose: () => void;
 }) {
-  const { lang, item, tags, onToggle, onCreateForItem, onClose } = props;
+  const { lang, items, tags, onSet, onCreateForItems, onClose } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
-  const on = new Set(item.tags ?? []);
+  const ids = items.map((it) => it.id);
+  const many = items.length > 1;
+  const count = (tagId: string) => items.filter((it) => (it.tags ?? []).includes(tagId)).length;
   const [draft, setDraft] = useState("");
-  const done = () => { if (draft.trim()) onCreateForItem(item.id, draft); onClose(); };   // "Done" takes the typed text as a new tag
+  const done = () => { if (draft.trim()) onCreateForItems(ids, draft); onClose(); };   // "Done" takes the typed text as a new tag
   return (
     <Modal id="track-tags-dialog" width="md" onClose={onClose} layer="z-[100]">
-      <ModalHeader title={L("Теги треку", "Tags of the track")} onClose={onClose} closeLabel={L("Закрити", "Close")} />
-      <p className="truncate text-xs text-ink-3">{displayName(item)}</p>
+      <ModalHeader title={many ? L(`Теги для вибраних треків (${items.length})`, `Tags of the selected tracks (${items.length})`) : L("Теги треку", "Tags of the track")} onClose={onClose} closeLabel={L("Закрити", "Close")} />
+      {many ? (
+        <ul className="max-h-24 space-y-0.5 overflow-y-auto text-xs text-ink-3">{items.map((it) => <li key={it.id} className="truncate">{displayName(it)}</li>)}</ul>
+      ) : <p className="truncate text-xs text-ink-3">{displayName(items[0])}</p>}
       {tags.length === 0 ? (
         <p className="text-sm text-ink-3">{L("Тегів ще немає. Введіть назву нижче, щоб створити перший.", "There are no tags yet. Type a name below to make the first one.")}</p>
       ) : (
         <div className="flex flex-wrap gap-2" role="group" aria-label={L("Теги", "Tags")}>
-          {tags.map((t) => (
-            <button key={t.id} type="button" aria-pressed={on.has(t.id)} onClick={() => onToggle(item.id, t.id)} className={`${btn.chip(on.has(t.id))} rounded-full`}>
-              {on.has(t.id) && <Check className="icon-sm" />}{t.name}
-            </button>
-          ))}
+          {tags.map((t) => {
+            const n = count(t.id), all = n === items.length, some = n > 0 && !all;
+            return (
+              // a tag that only some have: a click gives it to all; a tag that all have: a click takes it off
+              <button key={t.id} type="button" aria-pressed={all ? true : some ? "mixed" : false} onClick={() => onSet(ids, t.id, !all)}
+                title={some ? L(`Є в ${n} з ${items.length}`, `On ${n} of ${items.length}`) : undefined}
+                className={`${btn.chip(all)} rounded-full ${some ? "!border-dashed !border-accent" : ""}`}>
+                {all && <Check className="icon-sm" />}{t.name}{some && <span className="font-mono text-ink-3">{n}/{items.length}</span>}
+              </button>
+            );
+          })}
         </div>
       )}
-      <NewTag lang={lang} value={draft} onValue={setDraft} autoFocus={(item.tags ?? []).length === 0}
-        onCreate={(name) => { onCreateForItem(item.id, name); setDraft(""); }} />
+      <NewTag lang={lang} value={draft} onValue={setDraft} autoFocus={items.every((it) => (it.tags ?? []).length === 0)}
+        onCreate={(name) => { onCreateForItems(ids, name); setDraft(""); }} />
       <div className="flex justify-end"><button type="button" className={btn.cta} onClick={done}>{L("Готово", "Done")}</button></div>
     </Modal>
   );

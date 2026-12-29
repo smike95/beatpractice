@@ -143,7 +143,6 @@ export default function App() {
     }
     leaveTimer.current = window.setTimeout(() => setPlaylistOpen(false), 150);
   };
-  const handleRemoveTrackFromPlaylist = player.removeTrack;
   // Is the metronome slider of the mixer on the screen (not scrolled away, not under the sticky track bar)? If so, the free metronome does not repeat it.
   const [mixerVolumeVisible, setMixerVolumeVisible] = useState(false);
   useEffect(() => {
@@ -457,7 +456,7 @@ export default function App() {
             onCancelAnalysis={(id, running) => (running ? setStopAsk(id) : player.cancelAnalysis(id))}
             bgProgress={progress}
             onSelectTrack={handleSelectTrackFromPlaylist}
-            onRemoveTrack={handleRemoveTrackFromPlaylist}
+            onRemoveTracks={player.removeTracks}
             onOpenAddFiles={openFilesDialog}
             onReorder={player.reorderTracks}
             footer={<div className="flex flex-wrap items-center gap-2">{footerButtons('')}</div>}
@@ -467,8 +466,8 @@ export default function App() {
             onTogglePin={wide ? togglePin : undefined}
             onExpand={() => setPlaylistOpen(true)}
             tags={player.tags}
-            onToggleTag={player.toggleItemTag}
-            onAddTagToItem={player.addTagToItem}
+            onSetTag={player.setTagOnItems}
+            onAddTagToItems={player.addTagToItems}
             onCreateTag={player.createTag}
             onRenameTag={player.renameTag}
             onDeleteTag={player.deleteTag}
