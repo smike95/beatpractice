@@ -5,6 +5,7 @@ export const setMessageLang = (l: Lang) => { lang = l; };
 
 const TEXT = {
   analysed: ["Розпізнано", "Recognised"],
+  alreadyListed: ["Цей трек уже є в списку", "This track is already in the list"],
   decoded: ["Розкодовано", "Decoded"],
   separated: ["Розібрано на партії", "Separated into parts"],
   loopShort: ["Цикл не може бути коротшим за 1 такт", "A loop cannot be shorter than 1 bar"],

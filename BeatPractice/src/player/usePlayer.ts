@@ -5,6 +5,7 @@ import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
 import { groupTracks } from "../utils/trackGroups";
+import { recordRun } from "../utils/timeStats";
 import { lookupTrackEx, loadLookupEnabled, type LookupResult } from "../utils/trackLookup";
 import { decodePreviewString, fakePreview, makePreviewString, reducePeaks } from "../utils/wavePreview";
 import { DupChoice, findDuplicate, mergeItems, replaceItem } from "./duplicates";
@@ -630,6 +631,8 @@ export function usePlayer() {
   }, [notify, openTrack]);
 
   const bgActive = Object.keys(bgProgress).length > 0;
+  // when a queued analysis began to run; spoiled = it was interrupted (or the computer slept), its time says nothing
+  const bgClock = useRef(new Map<string, { start: number; seen: number; spoiled: boolean }>());
   useEffect(() => {
     if (!bgActive) return;
     let stop = false;
@@ -646,6 +649,9 @@ export function usePlayer() {
           notify(`${msg("analyseFailed")}. ${why}`, "error", id, displayName(item));  continue; }
         if (st.state === 3) {
           finish();
+          const c = bgClock.current.get(id);
+          bgClock.current.delete(id);
+          if (c && !c.spoiled) recordRun("analysis", item.path, item.trackInfo.duration, (Date.now() - c.start) / 1000);
           // the track on the screen is opened again, now with its beat map, at the same place
           if (openHere) {
             resumeAt.current = { id, pos: snapRef.current?.position ?? 0, playing: !!snapRef.current?.playing };
@@ -656,6 +662,11 @@ export function usePlayer() {
           notify(msg("analysed"), "success", id, displayName(item));
           continue;
         }
+        const c = bgClock.current.get(id), now = Date.now();
+        if (st.state === 2) {
+          if (!c) bgClock.current.set(id, { start: now, seen: now, spoiled: st.progress > 0.3 });
+          else { if (now - c.seen > 30000) c.spoiled = true; c.seen = now; }
+        } else if (c) c.spoiled = true;
         const shown = st.state === 1 ? -1 : st.progress;   // -1 = waits in the queue (not started yet, or stepped aside for the song that is being opened)
         setBgProgress((m) => (m[id] === shown ? m : { ...m, [id]: shown }));
       }
@@ -1367,6 +1378,8 @@ export function usePlayer() {
         return;
       }
       const known = new Set(playlistRef.current.map((p) => p.path));
+      // the very same file again: say so (and offer to open it), do not stay silent
+      for (const it of playlistRef.current.filter((p) => good.includes(p.path)).slice(0, 3)) notify(msg("alreadyListed"), "info", it.id, displayName(it));
       const items: PlaylistItem[] = good
         .filter((p) => !known.has(p))
         .map((p, i) => ({
@@ -1392,7 +1405,7 @@ export function usePlayer() {
         }
       })();
     },
-    [activeId, openTrack, importLibrary, integrateItems],
+    [activeId, openTrack, importLibrary, integrateItems, notify],
   );
 
   const openFilesDialog = useCallback(async () => {
@@ -1447,6 +1460,15 @@ export function usePlayer() {
   }, [songReady]);
 
   // state of the separation changed (ready / error / reset): refresh the details
+  const openClock = useRef<{ id: string; start: number } | null>(null);
+  useEffect(() => {
+    if (snap?.state === BC.ANALYZING) { if (activeId && openClock.current?.id !== activeId) openClock.current = { id: activeId, start: Date.now() }; return; }
+    const c = openClock.current;
+    openClock.current = null;
+    const item = c && playlistRef.current.find((p) => p.id === c.id);
+    if (c && item && c.id === activeId && snap?.state === BC.READY && !snap.fromCache) recordRun("analysis", item.path, snap.duration, (Date.now() - c.start) / 1000);
+  }, [snap?.state, activeId]);
+  const stemsFresh = useRef<string | null>(null);   // the track whose stems are being made now (not just loaded from disk)
   const lastStemsState = useRef(0);
   useEffect(() => {
     if (lastStemsState.current === stemsState) return;
@@ -1456,6 +1478,8 @@ export function usePlayer() {
     // the separation has just finished (it was running): a green message, unless it was a quick load of parts that were already made
     if (was === 1 && stemsState === 2 && Date.now() - stemsStartedAt >= 1500) {
       const item = playlistRef.current.find((p) => p.id === activeId);
+      if (item && stemsFresh.current === item.id) recordRun("stems", item.path, item.trackInfo.duration, (Date.now() - stemsStartedAt) / 1000);
+      stemsFresh.current = null;
       notify(msg("separated"), "success", item?.id, item ? displayName(item) : undefined);
     }
   }, [stemsState, songReady, refreshStemsInfo, stemsStartedAt, activeId, notify]);
@@ -1494,8 +1518,9 @@ export function usePlayer() {
   const startStems = useCallback(() => {
     setStemsStartedAt(Date.now());
     persistMix(stemMix, true);
+    stemsFresh.current = stemsInfo?.cached ? null : activeId;
     core.stemsStart().then((ok) => { if (!ok) refreshStemsInfo(); }).catch((e) => notify(errorText(e, "separateFailed"), "error"));
-  }, [refreshStemsInfo, persistMix, stemMix, notify]);
+  }, [refreshStemsInfo, persistMix, stemMix, notify, stemsInfo?.cached, activeId]);
   const cancelStems = useCallback(() => {
     core.stemsCancel().catch(() => {});
   }, []);

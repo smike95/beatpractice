@@ -8,6 +8,7 @@ import { displayName } from '../player/usePlayer';
 import { Modal } from './ui/Modal';
 import { formatBpmRange } from '../utils/bpm';
 import { groupTracks, isNotAnalysed } from '../utils/trackGroups';
+import { aboutTime, forecast } from '../utils/timeStats';
 import { btn } from './ui/styles';
 import { ManageTagsDialog, TrackTagsDialog } from './TagDialogs';
 
@@ -576,8 +577,15 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     <button type="button" id="btn-analyse-all" onClick={() => onAnalyse(waiting.map((it) => it.id))}
                       className="shrink-0 rounded-lg border border-outline bg-control px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-accent cursor-pointer">
                       {lang === 'en' ? `Analyse all (${waiting.length})` : `Розпізнати всі (${waiting.length})`}
+                      {(() => { const t = forecast('analysis', waiting.map((it) => it.trackInfo.duration)); return t === null ? null : <span className="ml-1 font-normal text-ink-3">· {aboutTime(t, lang === 'en')}</span>; })()}
                     </button>
                   )}
+                  {/* the queue is at work: what is left of it */}
+                  {sec.key === 'new' && waiting.length <= 1 && (() => {
+                    const queued = playlist.filter((it) => bgProgress && it.id in bgProgress);
+                    const t = queued.length > 1 ? forecast('analysis', queued.map((it) => it.trackInfo.duration * (1 - Math.max(0, bgProgress![it.id])))) : null;
+                    return t === null ? null : <span id="analysis-left" className="shrink-0 text-xs text-ink-3">{lang === 'en' ? 'left' : 'лишилось'} {aboutTime(t, lang === 'en')}</span>;
+                  })()}
                 </div>
                 <div ref={(el) => { sectionRefs.current[sec.key] = el; }} className="space-y-1">
                   {cards.map((item) => {

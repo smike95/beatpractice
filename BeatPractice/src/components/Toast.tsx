@@ -99,7 +99,7 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
   const done = notice.kind === "success";
   const track = notice.trackId ? trackInfo?.(notice.trackId) : undefined;
   const word = done ? notice.text : err ? (en ? "Error" : "Помилка") : (en ? "Note" : "До відома");
-  const canOpen = done && !!actionLabel && !!onAction && !!notice.trackId && notice.trackId !== openTrackId;
+  const canOpen = (done || notice.kind === "info") && !!actionLabel && !!onAction && !!notice.trackId && notice.trackId !== openTrackId;
   return (
     <div role={err ? "alert" : "status"} aria-live={err ? "assertive" : "polite"} className={`rounded-xl bg-surface px-3 pt-1.5 pb-3 text-sm ${FRAME[notice.kind]}`}>
       {/* as low as a click target may be: 24 px (WCAG 2.2, 2.5.8) */}
@@ -112,7 +112,7 @@ function Card(props: ToastProps & { notice: Notice; compact?: boolean }) {
       {/* the cover, the track and its action in one row */}
       <div className="flex items-center gap-3">
         {notice.title && (
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-control text-ink-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-control text-ink-3">
             {track?.cover ? <img src={track.cover} alt="" className="h-full w-full object-cover" /> : <Music className="w-5 h-5" />}
           </span>
         )}

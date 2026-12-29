@@ -1,3 +1,4 @@
+import { aboutTime, forecast } from "../utils/timeStats";
 import { useEffect, useState } from "react";
 import { errorText } from "../utils/messages";
 import { Slider } from "./Slider";
@@ -52,7 +53,10 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
     return () => clearInterval(id);
   }, [state]);
   const elapsed = state === 1 ? (now - player.stemsStartedAt) / 1000 : 0;
-  const eta = progress > 0.04 ? (elapsed * (1 - progress)) / progress : NaN;
+  // what songs of this length took here before: better than a guess from the first per cents
+  const expected = forecast("stems", [player.snap?.duration ?? 0]);
+  const live = progress > 0.04 ? (elapsed * (1 - progress)) / progress : NaN;
+  const eta = expected !== null && progress < 0.3 && expected > elapsed ? expected - elapsed : live;
 
   const card = "border-t pt-2 space-y-2 border-line";
   const btn = btnStyle.secondary;
@@ -84,6 +88,9 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
             </span>
           </button>
         </div>
+        {!info?.cached && expected !== null && (
+          <p id="stems-forecast" className="text-xs font-semibold text-ink-2">{L("На цьому комп’ютері для цієї пісні:", "On this computer, for this song:")} {aboutTime(expected, lang === "en")}</p>
+        )}
         {neuralNote}
         <p className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
         <BetaBadge lang={lang} />

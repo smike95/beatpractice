@@ -12,13 +12,17 @@ export function dupKey(it: PlaylistItem): string {
   return norm(a && t ? `${a} ${t}` : it.name);
 }
 
-/** The first track of `pool` that is the same song as `it`: the same name and, when both lengths are known, the same length (±2 s). */
+/**
+ * The first track of `pool` that is the same song as `it`: the same name of the file or the same "artist title", and, when both lengths
+ * are known, the same length (±2 s). Both are compared because the search fills in artist and title of a track already in the list,
+ * while a file that is just being added has only its name.
+ */
 export function findDuplicate(pool: PlaylistItem[], it: PlaylistItem): PlaylistItem | null {
-  const key = dupKey(it);
-  if (!key) return null;
+  const keys = (x: PlaylistItem) => [dupKey(x), norm(x.name)].filter(Boolean);
+  const mine = keys(it);
   const d = it.trackInfo.duration;
   for (const p of pool) {
-    if (p.id === it.id || dupKey(p) !== key) continue;
+    if (p.id === it.id || !keys(p).some((k) => mine.includes(k))) continue;
     const pd = p.trackInfo.duration;
     if (d > 0 && pd > 0 && Math.abs(d - pd) > 2) continue;
     return p;
