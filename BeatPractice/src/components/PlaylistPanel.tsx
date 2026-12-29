@@ -270,6 +270,66 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   // would hide it and hovering the strip would bring it back, in a loop
   const menuItem = 'flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-control cursor-pointer';
   const menuTrack = menu ? playlist.find((it) => it.id === menu.id) : undefined;
+  // the cover and what is known of a track: the same in the list and in the question about deleting it
+  const trackBody = (item: PlaylistItem, isActive: boolean) => (
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  {/* Play or active animated icon */}
+                  {item.cover ? (
+                    <img src={item.cover} alt="" className={`w-10 h-10 rounded-md object-cover shrink-0 ${isActive ? 'ring-2 ring-accent' : ''}`} />
+                  ) : (
+                  <CoverPlaceholder className="w-10 h-10" active={isActive}>
+                    {isActive && isPlaying ? (
+                      <div className="flex items-end gap-0.5 h-4">
+                        <span className="w-0.5 bg-current rounded-full animate-bounce h-4" />
+                        <span className="w-0.5 bg-current rounded-full animate-bounce h-2.5 [animation-delay:0.15s]" />
+                        <span className="w-0.5 bg-current rounded-full animate-bounce h-4 [animation-delay:0.3s]" />
+                      </div>
+                    ) : undefined}
+                  </CoverPlaceholder>
+                  )}
+
+                  {/* Song Details */}
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs truncate text-ink ${isActive ? 'font-black' : 'font-bold'}`}>
+                      {displayName(item)}
+                    </p>
+                    <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
+                      {bgProgress && item.id in bgProgress ? (
+                        <span className="font-semibold text-accent-text">
+                          {(bgProgress[item.id] ?? 0) < 0
+                            ? (lang === 'en' ? `No. ${queuePlace(bgProgress, item.id)} in the queue` : `№${queuePlace(bgProgress, item.id)} в черзі`)
+                            : `${lang === 'en' ? 'Analysis' : 'Аналіз'}: ${Math.round((bgProgress[item.id] ?? 0) * 100)}%`}
+                        </span>
+                      ) : item.trackInfo.originalBpm > 0 ? (
+                        <>
+                          <span>{formatDuration(item.trackInfo.duration)}</span>
+                          <span>•</span>
+                          <span className={`font-semibold ${isActive ? 'font-bold text-ink-2' : 'text-ink-3'}`}>
+                            {formatBpmRange(item.trackInfo.bpmMin, item.trackInfo.bpmMax, item.trackInfo.originalBpmExact ?? item.trackInfo.originalBpm)}
+                          </span>
+                          <span>•</span>
+                          <span className="truncate">{item.trackInfo.meters && item.trackInfo.meters.length > 1 ? item.trackInfo.meters.join(', ') : item.trackInfo.timeSignature}</span>
+                        </>
+                      ) : item.trackInfo.duration > 0 ? (
+                        <span>{formatDuration(item.trackInfo.duration)}</span>
+                      ) : (
+                        <span aria-hidden="true">&nbsp;</span>
+                      )}
+                    </div>
+                    {hasTags && (item.tags ?? []).some((id) => tagName(id)) && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {(item.tags ?? []).map((id) => tagName(id) && (
+                          <span key={id} className="rounded-full bg-accent/15 px-2 py-px text-xs font-semibold leading-4 text-accent-text">{tagName(id)}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+  );
+  const deletedCard = pendingDelete && (
+    <div className="flex items-center gap-2 rounded-xl border border-line bg-canvas/60 p-2">{trackBody(pendingDelete, false)}</div>
+  );
+
   const dialogs = (
     <>
       {menu && menuTrack && createPortal(
@@ -289,7 +349,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       {pendingDelete && !hasData(pendingDelete) && createPortal(
         <Modal id="confirm-delete-track" role="alertdialog" width="md" layer="z-[100]" onClose={() => setPendingDelete(null)}>
           <p className="text-base font-bold">{lang === 'en' ? 'Delete this track?' : 'Видалити цей трек?'}</p>
-          <p className="text-sm break-words">{displayName(pendingDelete)}</p>
+          {deletedCard}
           <p className="text-xs text-ink-3">{lang === 'en' ? 'The audio file itself stays on the disk.' : 'Сам аудіофайл на диску залишиться.'}</p>
           <div className="flex flex-wrap justify-end gap-2">
             <button className={btn.neutral} onClick={() => setPendingDelete(null)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
@@ -304,10 +364,10 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
       {pendingDelete && hasData(pendingDelete) && createPortal(
         <Modal id="confirm-delete-track" role="alertdialog" width="md" layer="z-[100]" onClose={() => setPendingDelete(null)}>
           <p className="text-base font-bold">{lang === 'en' ? 'Delete this track?' : 'Видалити цей трек?'}</p>
-          <p className="text-sm break-words">{displayName(pendingDelete)}</p>
+          {deletedCard}
           <div className="space-y-1.5 text-xs text-ink-3">
             <p><b className="text-ink-2">{lang === 'en' ? 'From the playlist only' : 'Лише з плейліста'}</b>{lang === 'en' ? ' — the analysis, loops and tags are kept and come back when the file is added again.' : ' — розпізнавання, цикли й теги збережуться і повернуться, якщо додати файл знову.'}</p>
-            <p><b className="text-ink-2">{lang === 'en' ? 'All data' : 'Усі дані'}</b>{lang === 'en' ? ' — the analysis, separated parts, loops and tags are deleted.' : ' — розпізнавання, партії, цикли й теги буде стерто.'}</p>
+            <p><b className="text-ink-2">{lang === 'en' ? 'Delete all data' : 'Видалити всі дані'}</b>{lang === 'en' ? ' — the analysis, separated parts, loops and tags are deleted.' : ' — розпізнавання, партії, цикли й теги буде стерто.'}</p>
             <p>{lang === 'en' ? 'The audio file itself stays on the disk.' : 'Сам аудіофайл на диску залишиться.'}</p>
           </div>
           <div className="flex flex-wrap justify-end gap-2">
@@ -520,59 +580,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-accent/15 transition-[width] duration-500"
                       style={{ width: `${Math.round(bgProgress![item.id] * 100)}%` }} />
                   )}
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                  {/* Play or active animated icon */}
-                  {item.cover ? (
-                    <img src={item.cover} alt="" className={`w-10 h-10 rounded-md object-cover shrink-0 ${isActive ? 'ring-2 ring-accent' : ''}`} />
-                  ) : (
-                  <CoverPlaceholder className="w-10 h-10" active={isActive}>
-                    {isActive && isPlaying ? (
-                      <div className="flex items-end gap-0.5 h-4">
-                        <span className="w-0.5 bg-current rounded-full animate-bounce h-4" />
-                        <span className="w-0.5 bg-current rounded-full animate-bounce h-2.5 [animation-delay:0.15s]" />
-                        <span className="w-0.5 bg-current rounded-full animate-bounce h-4 [animation-delay:0.3s]" />
-                      </div>
-                    ) : undefined}
-                  </CoverPlaceholder>
-                  )}
-
-                  {/* Song Details */}
-                  <div className="min-w-0 flex-1">
-                    <p className={`text-xs truncate text-ink ${isActive ? 'font-black' : 'font-bold'}`}>
-                      {displayName(item)}
-                    </p>
-                    <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
-                      {bgProgress && item.id in bgProgress ? (
-                        <span className="font-semibold text-accent-text">
-                          {(bgProgress[item.id] ?? 0) < 0
-                            ? (lang === 'en' ? `No. ${queuePlace(bgProgress, item.id)} in the queue` : `№${queuePlace(bgProgress, item.id)} в черзі`)
-                            : `${lang === 'en' ? 'Analysis' : 'Аналіз'}: ${Math.round((bgProgress[item.id] ?? 0) * 100)}%`}
-                        </span>
-                      ) : item.trackInfo.originalBpm > 0 ? (
-                        <>
-                          <span>{formatDuration(item.trackInfo.duration)}</span>
-                          <span>•</span>
-                          <span className={`font-semibold ${isActive ? 'font-bold text-ink-2' : 'text-ink-3'}`}>
-                            {formatBpmRange(item.trackInfo.bpmMin, item.trackInfo.bpmMax, item.trackInfo.originalBpmExact ?? item.trackInfo.originalBpm)}
-                          </span>
-                          <span>•</span>
-                          <span className="truncate">{item.trackInfo.meters && item.trackInfo.meters.length > 1 ? item.trackInfo.meters.join(', ') : item.trackInfo.timeSignature}</span>
-                        </>
-                      ) : item.trackInfo.duration > 0 ? (
-                        <span>{formatDuration(item.trackInfo.duration)}</span>
-                      ) : (
-                        <span aria-hidden="true">&nbsp;</span>
-                      )}
-                    </div>
-                    {hasTags && (item.tags ?? []).some((id) => tagName(id)) && (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {(item.tags ?? []).map((id) => tagName(id) && (
-                          <span key={id} className="rounded-full bg-accent/15 px-2 py-px text-xs font-semibold leading-4 text-accent-text">{tagName(id)}</span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                {trackBody(item, isActive)}
                 {onAnalyse && isNotAnalysed(item) && !(bgProgress && item.id in bgProgress) && (
                   <button type="button" id={`analyse-${item.id}`}
                     onClick={(e) => { e.stopPropagation(); onAnalyse([item.id]); }}
