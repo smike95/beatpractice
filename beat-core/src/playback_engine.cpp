@@ -1,5 +1,7 @@
 #include "playback_engine.h"
+#include "click_sticks.h"
 #include "../third_party/signalsmith-stretch.h"
+#include <iterator>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -62,18 +64,14 @@ std::vector<float> makeSound(int sr, int id, bool high) {
             double att = std::min(1.0, t / 0.001);
             w[i] = (float)((high ? 0.45 : 0.36) * sq * att * env(t, 45.0)); }
         return w; }
-    case 6: {   // drumsticks struck together: a sharp knock of wood, two short resonances and a burst of noise at the moment of contact
-        double f1 = high ? 2750.0 : 2300.0, f2 = high ? 5200.0 : 4400.0;
-        int n = (int)(sr * 0.035); w.resize(n);
-        unsigned s = high ? 4242u : 2424u; float prev = 0.f;
-        for (int i = 0; i < n; ++i) { double t = (double)i / sr;
-            s = s * 1664525u + 1013904223u;
-            float x = ((float)(s >> 8) / (float)(1 << 24)) * 2.f - 1.f;
-            float hp = x - prev; prev = x;
-            double att = std::min(1.0, t / 0.0004);
-            w[i] = (float)((high ? 0.50 : 0.42) * att * (0.75 * std::sin(2 * M_PI * f1 * t) * env(t, 190.0)
-                                                        + 0.40 * std::sin(2 * M_PI * f2 * t) * env(t, 320.0)
-                                                        + 0.35 * hp * env(t, 700.0))); }
+    case 6: {   // drumsticks struck together: recorded hits (click_sticks.h), brought to the rate of the engine
+        const int16_t* x = high ? kSticksAccent : kSticksBeat;
+        const int len = (int)(high ? std::size(kSticksAccent) : std::size(kSticksBeat));
+        const int n = (int)((double)len * sr / kSticksRate); w.resize(n);
+        for (int i = 0; i < n; ++i) {
+            const double p = (double)i * kSticksRate / sr; const int k = (int)p; const double f = p - k;
+            const double a = x[std::min(k, len - 1)], b = x[std::min(k + 1, len - 1)];
+            w[i] = (float)((a + (b - a) * f) / 32768.0); }
         return w; }
     }
 }
