@@ -48,6 +48,7 @@ export function ClickMetronomePanel(props: {
   subdivision?: { value: number; onChange: (mode: number) => void };   // half-beat clicks (shared with the metronome of the song)
   clickBeat: number;                // position in the bar of the last click, -1 = off (from the snapshot)
   trackPlaying: boolean;
+  onRunningChange?: (running: boolean) => void;
   onPauseTrack: () => void;
   /** with a track open both metronomes share one volume, set by the mixer; this block shows its own slider only while the mixer's one is scrolled out of sight */
   hasTrack: boolean;
@@ -69,6 +70,8 @@ export function ClickMetronomePanel(props: {
   const sound = own.sound ?? defaults.sound;
 
   const [running, setRunning] = useState(false);
+  const { onRunningChange } = props;
+  useEffect(() => { onRunningChange?.(running); }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
   const graceUntil = useRef(0);
 
   // send every change to the core while it is running

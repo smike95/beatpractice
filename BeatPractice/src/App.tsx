@@ -1,4 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useUsageTracker } from './utils/useUsageTracker';
+import { saveUsage } from './utils/usageStats';
+import { StatsDialog } from './components/StatsDialog';
+import { ChartColumn } from 'lucide-react';
+import { displayName } from './player/usePlayer';
 import { call } from './platform';
 import { useSmoothProgress } from './utils/smoothProgress';
 import { BC } from './core';
@@ -300,6 +305,16 @@ export default function App() {
   const working = Object.keys(player.bgProgress).length > 0 || !!player.analysingId || player.stemsState === 1;
   useEffect(() => { void call('keep_awake', { on: working }).catch(() => {}); }, [working]);
 
+  // the statistics of use («Моя статистика»)
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [freeClick, setFreeClick] = useState(false);
+  const used = player.playlist.find((p) => p.id === activeTrackId);
+  useUsageTracker({
+    path: used?.path ?? null, name: used ? displayName(used) : '',
+    playing: isPlaying, countingIn: countInRemaining !== null, withClick: metronomeConfig.enabled && !!player.ready,
+    position: currentTime, loop, freeClick, working,
+  });
+
   // Keyboard: Space = play/pause, M = metronome on / off, ←/→ = previous/next bar (5 seconds while the track is not analysed)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -366,6 +381,16 @@ export default function App() {
         className="p-2.5 lg:p-2 rounded-xl border border-outline bg-control hover:bg-control-hover text-ink-2 cursor-pointer"
       >
         <Info className="w-6 h-6" />
+      </button>
+      <button
+        id={`btn-stats${sfx}`}
+        type="button"
+        onClick={() => { saveUsage(); setStatsOpen(true); }}
+        title={lang === 'en' ? 'My statistics' : 'Моя статистика'}
+        aria-label={lang === 'en' ? 'My statistics' : 'Моя статистика'}
+        className="p-2.5 lg:p-2 rounded-xl border border-outline bg-control hover:bg-control-hover text-ink-2 cursor-pointer"
+      >
+        <ChartColumn className="w-6 h-6" />
       </button>
       <button
         id={`btn-settings${sfx}`}
@@ -803,6 +828,7 @@ export default function App() {
               subdivision={{ value: player.clickSub, onChange: player.setClickSubdivision }}
               clickBeat={player.snap?.clickBeat ?? -1}
               trackPlaying={isPlaying}
+              onRunningChange={setFreeClick}
               onPauseTrack={() => { if (isPlaying) player.togglePlay(); }}
               hasTrack={!!track}
               sharedVolume={metronomeConfig.volume}
@@ -848,6 +874,7 @@ export default function App() {
           </div>
         </Modal>
       )}
+      {statsOpen && <StatsDialog lang={lang === 'en' ? 'en' : 'uk'} names={Object.fromEntries(player.playlist.map((p) => [p.path, displayName(p)]))} onClose={() => setStatsOpen(false)} />}
       {aboutOpen && <AboutDialog lang={lang} onClose={() => setAboutOpen(false)} />}
       {tempoMapOpen && track && (
         <TempoMapDialog
