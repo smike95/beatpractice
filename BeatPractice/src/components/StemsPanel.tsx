@@ -6,6 +6,7 @@ import { Switch } from "./Switch";
 import { Loader2, RotateCcw } from "lucide-react";
 import type { usePlayer } from "../player/usePlayer";
 import { btn as btnStyle } from "./ui/styles";
+import { Segmented } from "./ui/Segmented";
 
 type Player = ReturnType<typeof usePlayer>;
 type Lang = "uk" | "en";
@@ -54,11 +55,23 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
   }, [state]);
   const elapsed = state === 1 ? (now - player.stemsStartedAt) / 1000 : 0;
   // what songs of this length took here before: better than a guess from the first per cents
-  const expected = forecast("stems", [player.snap?.duration ?? 0]);
+  const expected = forecast(player.stemEngine === 1 ? "spleeter" : "stems", [player.snap?.duration ?? 0]);
   const live = progress > 0.04 ? (elapsed * (1 - progress)) / progress : NaN;
   const eta = expected !== null && progress < 0.3 && expected > elapsed ? expected - elapsed : live;
 
   const card = "border-t pt-2 space-y-2 border-line";
+  // two engines to compare: each keeps its own parts, a tick marks the ones already made for this song
+  const engines = info?.engines && (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs text-ink-3">{L("Модель розділення:", "Separation model:")}</span>
+      <Segmented id="stem-engine" ariaLabel={L("Модель розділення", "Separation model")} value={player.stemEngine} disabled={state === 1}
+        onChange={(v) => void player.chooseStemEngine(v)}
+        options={[
+          { value: 0, label: `HT-Demucs${info.cachedDemucs ? " ✓" : ""}`, title: L("До 6 партій (з гітарою), точніша, повільніша", "Up to 6 parts (with guitar), more accurate, slower") },
+          { value: 1, label: `Spleeter${info.cachedSpleeter ? " ✓" : ""}`, title: L("5 партій (без гітари), швидша", "5 parts (no guitar), faster") },
+        ]} />
+    </div>
+  );
   const btn = btnStyle.secondary;
   const primary = btnStyle.cta;
 
@@ -79,6 +92,7 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
   if (state === 0 || state === 3) {
     return (
       <section className={card}>
+        {engines}
         {state === 3 && <p className="text-sm text-rose-400">{errorText(info?.error, "separateFailed")}</p>}
         <div>
           <button id="btn-split-song" className={primary} onClick={player.startStems}>
@@ -112,6 +126,7 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
   if (state === 1) {
     return (
       <section className={card}>
+        {engines}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm text-ink-2">
             <span className="inline-flex items-center gap-2"><Loader2 className="w-6 h-6 animate-spin" />{L("Розділення…", "Separating…")} {Math.round(progress * 100)}%</span>
@@ -139,6 +154,7 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
   const onlyList = [...ORDER.filter((n) => names.includes(n)), ...names.filter((n) => !ORDER.includes(n) && n !== "rest")];
   return (
     <section className={card}>
+        {engines}
       <p className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
         <BetaBadge lang={lang} />
         <span>{L("Бета-функція. Розділення поки не ідеальне: у партіях можуть бути чутні сліди інших інструментів.", "Beta feature: the separation is not perfect yet, the parts may contain traces of other instruments.")}</span>

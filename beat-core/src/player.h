@@ -112,6 +112,10 @@ public:
     // into the engine; setStemsEnabled(true) plays them instead of the original mix, each with its own level.
     bool stemsAvailable() const;                 // a song is ready and the model file exists
     bool stemsCached() const;                    // the parts of the current song are already on disk
+    // Which engine separates: 0 = HT-Demucs, 1 = Spleeter. Each keeps its own result on disk, so switching compares them.
+    void setStemEngine(int engine);
+    int stemEngine() const;
+    bool stemsCachedFor(int engine) const;       // the parts of the current song made by that engine are on disk
     bool stemsStart();                           // false if no song is ready, no model, or already running
     void stemsCancel();
     StemState stemsState() const;

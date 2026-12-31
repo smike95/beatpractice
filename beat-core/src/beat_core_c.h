@@ -122,6 +122,9 @@ BC_API int  bc_meter_mode(bc_player*);
    When ready, bc_stems_enable(1) plays the parts instead of the original mix, each with its own level (bc_set_stem_gain 0..1.5). */
 BC_API int         bc_stems_available(bc_player*);   /* a song is ready and the model file exists */
 BC_API int         bc_stems_cached(bc_player*);      /* the parts of this song are already on disk */
+/* which engine separates: 0 = HT-Demucs, 1 = Spleeter (5 parts); each keeps its own result on disk */
+BC_API void bc_stems_set_engine(bc_player* h, int engine);
+BC_API int bc_stems_cached_for(bc_player* h, int engine);
 BC_API int         bc_stems_start(bc_player*);
 BC_API void        bc_stems_cancel(bc_player*);
 BC_API int         bc_stems_state(bc_player*);

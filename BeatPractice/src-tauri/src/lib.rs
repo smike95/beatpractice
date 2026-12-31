@@ -65,6 +65,9 @@ struct StemsInfo {
     cached: bool,     // the parts of this song are already on disk
     error: String,
     names: Vec<String>,
+    engines: bool,
+    #[serde(rename = "cachedDemucs")] cached_demucs: bool,
+    #[serde(rename = "cachedSpleeter")] cached_spleeter: bool,
 }
 
 #[derive(Serialize)]
@@ -322,6 +325,9 @@ fn core_stems_info(state: State<AppState>) -> Result<StemsInfo, String> {
         supported: c.has_stems(),
         available: c.stems_available(),
         cached: c.stems_cached(),
+        engines: c.has_stem_engines(),
+        cached_demucs: c.stems_cached_for(0),
+        cached_spleeter: c.stems_cached_for(1),
         error: if c.stems_state() == 3 { c.stems_error() } else { String::new() },
         names: if c.stems_state() == 2 { c.stem_names() } else { Vec::new() },
     })
@@ -436,6 +442,8 @@ fn core_export_status(state: State<AppState>) -> Result<ExportStatus, String> {
 #[tauri::command(async)]
 fn core_export_cancel(state: State<AppState>) -> Result<(), String> { with_core(&state, |c| c.export_cancel()) }
 
+#[tauri::command(async)]
+fn core_stems_set_engine(state: State<AppState>, engine: i32) -> Result<(), String> { with_core(&state, |c| c.stems_set_engine(engine)) }
 #[tauri::command(async)]
 fn core_stems_start(state: State<AppState>) -> Result<bool, String> { with_core(&state, |c| c.stems_start()) }
 #[tauri::command(async)]
@@ -714,6 +722,7 @@ pub fn run() {
             core_set_click_subdivision,
             core_set_meter_mode,
             core_stems_info,
+            core_stems_set_engine,
             core_stems_start,
             core_export_start,
             core_export_start_ex,

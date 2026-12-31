@@ -4,21 +4,21 @@ import { addTrack, saveUsage, usage } from "./usageStats";
  * How long the analysis of the rhythm and the separation into stems really take on this computer. Every finished run is remembered;
  * the forecasts are made from the last ones. (Kept with the path of the file, for the statistics per track later.)
  */
-export type TimedKind = "analysis" | "stems";
+export type TimedKind = "analysis" | "stems" | "spleeter";   // stems = HT-Demucs
 export interface TimedRun { path: string; audio: number; took: number; at: number }   // audio and took in seconds
 
 const KEY = "rt_time_stats_v1";
 const KEPT = 500, USED = 20;
 
 function load(): Record<TimedKind, TimedRun[]> {
-  try { const d = JSON.parse(localStorage.getItem(KEY) ?? ""); return { analysis: d.analysis ?? [], stems: d.stems ?? [] }; }
-  catch { return { analysis: [], stems: [] }; }
+  try { const d = JSON.parse(localStorage.getItem(KEY) ?? ""); return { analysis: d.analysis ?? [], stems: d.stems ?? [], spleeter: d.spleeter ?? [] }; }
+  catch { return { analysis: [], stems: [], spleeter: [] }; }
 }
 
 export function recordRun(kind: TimedKind, path: string, audio: number, took: number) {
   if (!(audio > 0) || !(took >= 2)) return;            // nothing known, or it was only read from the cache
   usage();                                             // made first: at its very first use it takes in the runs saved before
-  addTrack(path, "", kind, took);
+  addTrack(path, "", kind === "analysis" ? "analysis" : "stems", took);
   saveUsage();
   const all = load();
   all[kind] = [...all[kind], { path, audio, took, at: Date.now() }].slice(-KEPT);

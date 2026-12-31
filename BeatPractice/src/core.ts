@@ -32,6 +32,9 @@ export interface StemsInfo {
   supported: boolean; // the core library has stem separation
   available: boolean; // ... and the model file is installed and a song is ready
   cached: boolean; // the parts of this song are already on disk
+  engines?: boolean; // the core can separate with either of two engines
+  cachedDemucs?: boolean;
+  cachedSpleeter?: boolean;
   error: string;
   names: string[]; // e.g. drums, bass, other, vocals (when ready)
 }
@@ -150,6 +153,7 @@ export const core = {
   libraryRead: (path: string) => invoke<{ manifest: string; files: string[] }>("library_read", { path }),
   exportStatus: () => invoke<ExportStatus>("core_export_status"),
   exportCancel: () => invoke<void>("core_export_cancel"),
+  stemsSetEngine: (engine: number) => invoke<void>("core_stems_set_engine", { engine }),
   stemsStart: () => invoke<boolean>("core_stems_start"),
   stemsCancel: () => invoke<void>("core_stems_cancel"),
   stemsEnable: (on: boolean) => invoke<void>("core_stems_enable", { on }),

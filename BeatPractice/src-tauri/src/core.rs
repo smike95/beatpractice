@@ -121,6 +121,8 @@ pub struct Core {
     // stem separation (core with htdemucs support)
     stems_available: Option<unsafe extern "C" fn(P) -> c_int>,
     stems_cached: Option<unsafe extern "C" fn(P) -> c_int>,
+    stems_set_engine: Option<unsafe extern "C" fn(P, c_int)>,
+    stems_cached_for: Option<unsafe extern "C" fn(P, c_int) -> c_int>,
     stems_start: Option<unsafe extern "C" fn(P) -> c_int>,
     stems_cancel: Option<unsafe extern "C" fn(P)>,
     stems_state: Option<unsafe extern "C" fn(P) -> c_int>,
@@ -291,6 +293,8 @@ impl Core {
                 bg_status: opt_sym!(lib, "bc_bg_status", unsafe extern "C" fn(P, *const c_char, *mut c_float, *mut c_char, c_int) -> c_int),
                 stems_available: opt_sym!(lib, "bc_stems_available", unsafe extern "C" fn(P) -> c_int),
                 stems_cached: opt_sym!(lib, "bc_stems_cached", unsafe extern "C" fn(P) -> c_int),
+                stems_set_engine: opt_sym!(lib, "bc_stems_set_engine", unsafe extern "C" fn(P, c_int)),
+                stems_cached_for: opt_sym!(lib, "bc_stems_cached_for", unsafe extern "C" fn(P, c_int) -> c_int),
                 stems_start: opt_sym!(lib, "bc_stems_start", unsafe extern "C" fn(P) -> c_int),
                 stems_cancel: opt_sym!(lib, "bc_stems_cancel", unsafe extern "C" fn(P)),
                 stems_state: opt_sym!(lib, "bc_stems_state", unsafe extern "C" fn(P) -> c_int),
@@ -418,6 +422,9 @@ impl Core {
     pub fn has_stems(&self) -> bool { self.stems_start.is_some() && self.stems_state.is_some() }
     pub fn stems_available(&self) -> bool { self.stems_available.map_or(false, |f| unsafe { f(self.p) } != 0) }
     pub fn stems_cached(&self) -> bool { self.stems_cached.map_or(false, |f| unsafe { f(self.p) } != 0) }
+    pub fn has_stem_engines(&self) -> bool { self.stems_set_engine.is_some() }
+    pub fn stems_set_engine(&self, engine: i32) { if let Some(f) = self.stems_set_engine { unsafe { f(self.p, engine) } } }
+    pub fn stems_cached_for(&self, engine: i32) -> bool { self.stems_cached_for.map_or(false, |f| unsafe { f(self.p, engine) } != 0) }
     pub fn stems_start(&self) -> bool { self.stems_start.map_or(false, |f| unsafe { f(self.p) } != 0) }
     pub fn stems_cancel(&self) { if let Some(f) = self.stems_cancel { unsafe { f(self.p) } } }
     /// 0 none, 1 running, 2 ready, 3 error

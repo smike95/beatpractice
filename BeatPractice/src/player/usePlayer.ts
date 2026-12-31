@@ -278,6 +278,10 @@ export function usePlayer() {
   const [loopChoice, setLoopChoice] = useState<LoopChoice | null>(null);
   const [caps, setCaps] = useState<Caps>({ clickSounds: 0, countInBeats: false, stems: false, meterModes: false });
   const [stemsInfo, setStemsInfo] = useState<StemsInfo | null>(null);
+  // which engine separates: 0 = HT-Demucs, 1 = Spleeter. The choice is kept; each engine has its own saved result per song.
+  const [stemEngine, setStemEngine] = useState<number>(() => { try { return localStorage.getItem("rt_stem_engine") === "1" ? 1 : 0; } catch { return 0; } });
+  const stemEngineRef = useRef(stemEngine);
+  stemEngineRef.current = stemEngine;
   const [stemMix, setStemMixState] = useState<StemMix>(defaultMix());
   const [stemsStartedAt, setStemsStartedAt] = useState<number>(0);
   const stemsLoadedFor = useRef<string | null>(null);
@@ -1445,7 +1449,9 @@ export function usePlayer() {
     const item = playlistRef.current.find((p) => p.id === activeId);
     setStemMixState(item?.stemMix ?? defaultMix());
     core
-      .stemsInfo()
+      .stemsSetEngine(stemEngineRef.current)
+      .catch(() => {})                    // an older core has one engine only
+      .then(() => core.stemsInfo())
       .then((info) => {
         setStemsInfo(info);
         if (info.supported && info.cached && item?.stemsOn) {
@@ -1478,7 +1484,7 @@ export function usePlayer() {
     // the separation has just finished (it was running): a green message, unless it was a quick load of parts that were already made
     if (was === 1 && stemsState === 2 && Date.now() - stemsStartedAt >= 1500) {
       const item = playlistRef.current.find((p) => p.id === activeId);
-      if (item && stemsFresh.current === item.id) recordRun("stems", item.path, item.trackInfo.duration, (Date.now() - stemsStartedAt) / 1000);
+      if (item && stemsFresh.current === item.id) recordRun(stemEngineRef.current === 1 ? "spleeter" : "stems", item.path, item.trackInfo.duration, (Date.now() - stemsStartedAt) / 1000);
       stemsFresh.current = null;
       notify(msg("separated"), "success", item?.id, item ? displayName(item) : undefined);
     }
@@ -1521,6 +1527,25 @@ export function usePlayer() {
     stemsFresh.current = stemsInfo?.cached ? null : activeId;
     core.stemsStart().then((ok) => { if (!ok) refreshStemsInfo(); }).catch((e) => notify(errorText(e, "separateFailed"), "error"));
   }, [refreshStemsInfo, persistMix, stemMix, notify, stemsInfo?.cached, activeId]);
+  /** Another engine: its parts are connected at once when they are already made, so the two can be compared by switching. */
+  const chooseStemEngine = useCallback(async (engine: number) => {
+    if (engine === stemEngineRef.current) return;
+    stemEngineRef.current = engine;
+    setStemEngine(engine);
+    try { localStorage.setItem("rt_stem_engine", String(engine)); } catch { /* kept until the app is closed */ }
+    // the fifth part is the guitar in one engine and the keys in the other: the keys keep their level
+    setStemMixState((m) => {
+      const move = <T,>(a: T[], none: T) => { const b = [...a]; if (engine === 1) b[4] = a[5]; else { b[5] = a[4]; b[4] = none; } return b; };
+      return { gain: move(m.gain, 1), mute: move(m.mute, false), solo: move(m.solo, false) };
+    });
+    try {
+      await core.stemsSetEngine(engine);
+      stemsReadyFor.current = null;
+      const info = await core.stemsInfo();
+      setStemsInfo(info);
+      if (info.cached) { setStemsStartedAt(Date.now()); stemsFresh.current = null; await core.stemsStart(); }
+    } catch (e) { notify(errorText(e, "separateFailed"), "error"); }
+  }, [notify]);
   const cancelStems = useCallback(() => {
     core.stemsCancel().catch(() => {});
   }, []);
@@ -1729,6 +1754,8 @@ export function usePlayer() {
     countIn: ci,
     caps,
     stemsInfo,
+    stemEngine,
+    chooseStemEngine,
     stemsState,
     stemsProgress: snap?.stems?.progress ?? 0,
     stemsEnabled: !!snap?.stems?.enabled,

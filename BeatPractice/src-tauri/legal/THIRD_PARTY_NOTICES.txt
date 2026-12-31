@@ -48,6 +48,12 @@ HT-Demucs (separation into drums, bass, vocals, other, and in the 6-part model g
   (see the question at https://huggingface.co/adefossez/HTDemucs/discussions/1). Written permission from the rights holder, or a
   model whose weights and training data are clearly licensed for commercial use, is needed.
 
+Spleeter 5 stems (the second separation engine: drums, bass, vocals, piano, other) — MIT License
+  Copyright (c) 2019-present, Deezer SA. https://github.com/deezer/spleeter
+  Paper: Hennequin, Khlif, Voituret, Moussallam, "Spleeter: a fast and efficient music source separation tool with pre-trained
+  models", Journal of Open Source Software, 2020. The ONNX file used by BeatPractice is made from Deezer's official 5-stem weights
+  (release v1.4.0) by beat-core/scripts/convert_spleeter.py (weights stored as 16-bit floats).
+
 
 APPLICATION
 -----------

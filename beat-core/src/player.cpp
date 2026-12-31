@@ -6,6 +6,7 @@
 #include "../third_party/json.hpp"
 #include "audio_file.h"
 #include "stem_separator.h"
+#include "spleeter_separator.h"
 #include "../third_party/miniaudio.h"
 #include <algorithm>
 #include <chrono>
@@ -463,7 +464,11 @@ struct Player::Impl {
     // The 6-part model (drums, bass, other, vocals, guitar, piano) is preferred; the 4-part model is the fallback.
     // stemSkip > 0 means: the first model(s) found could not be used, take the next one.
     std::atomic<int> stemSkip{0};
-    std::string stemModelPath() const {
+    std::atomic<int> stemEngineId{0};      // 0 = HT-Demucs, 1 = Spleeter
+    static constexpr const char* kSpleeterModel = "spleeter_5stems_fp16.onnx";
+    std::string stemModelPath() const { return stemModelPath(stemEngineId.load()); }
+    std::string stemModelPath(int which) const {
+        if (which == 1) { const std::string p = modelDir + "/" + kSpleeterModel; return fileSize(p) > 0 ? p : std::string(); }
         int skip = stemSkip.load();
         for (const char* n : {"htdemucs_6s_fp16weights.onnx", "htdemucs_6s.onnx", "htdemucs_fp16weights.onnx", "htdemucs.onnx"}) {
             std::string p = modelDir + "/" + n;
@@ -488,6 +493,7 @@ struct Player::Impl {
         try {
             PlaybackEngine* e = engine.load();
             if (!e) return stemFail("No song is loaded.");
+            const bool spleeter = stemEngineId.load() == 1;
             const std::string model = stemModelPath();
             const std::string cachePath = model.empty() ? "" : stemCacheFile(model);
             if (!cachePath.empty()) StemSet::adoptTmp(cachePath);
@@ -495,7 +501,7 @@ struct Player::Impl {
             const long wantFrames = (long)std::llround(e->durationSeconds() * kEngineRate);
             bool got = !cachePath.empty() && set.load(cachePath) && std::labs(set.frames - wantFrames) < 4 * kEngineRate / 10;
             if (!got) {
-                if (model.empty()) return stemFail("Stem model not found in " + modelDir + " (htdemucs_6s_fp16weights.onnx, htdemucs_6s.onnx, htdemucs_fp16weights.onnx or htdemucs.onnx).");
+                if (model.empty()) return stemFail("Stem model not found in " + modelDir + " (spleeter_5stems_fp16.onnx, htdemucs_6s_fp16weights.onnx, htdemucs_6s.onnx, htdemucs_fp16weights.onnx or htdemucs.onnx).");
                 stemProg = 0.01f;
                 std::vector<float> st = decodeAudioFile(songPath, 2, kEngineRate);
                 if (st.size() < 2 * (size_t)kEngineRate) return stemFail("Cannot decode the file again for stem separation.");
@@ -503,6 +509,15 @@ struct Player::Impl {
                 std::vector<float> L(T), R(T);
                 for (long i = 0; i < T; ++i) { L[i] = st[2*i]; R[i] = st[2*i+1]; }
                 std::vector<float>().swap(st);
+                const auto step = [&](float p) {
+                    stemProg = 0.02f + 0.93f * p;
+                    return !stemCancel.load() && songGen.load() == gen;
+                };
+                if (spleeter) {
+                    std::string why;
+                    set = separateSpleeter(model, L.data(), R.data(), T, why, step);
+                    if (set.pcm.empty() && !why.empty()) return stemFail("Spleeter: " + why);
+                } else {
                 // a computer with less than 8 GB of memory, or a phone, cannot load the model with graph optimisation
                 const uint64_t ram = physicalMemoryBytes();
                 StemSeparator sep(model, lowMemory.load() || (ram > 0 && ram < (8ull << 30)));
@@ -515,10 +530,8 @@ struct Player::Impl {
                     return stemFail("Stem model cannot be used: " + sep.error());
                 }
                 const uint32_t all = (1u << sep.sourceNames().size()) - 1;
-                set = sep.separate(L.data(), R.data(), T, all, [&](float p) {
-                    stemProg = 0.02f + 0.93f * p;
-                    return !stemCancel.load() && songGen.load() == gen;
-                });
+                set = sep.separate(L.data(), R.data(), T, all, step);
+                }
                 if (set.pcm.empty()) {
                     if (stemCancel.load() || songGen.load() != gen) { stemState = (int)StemState::None; return; }
                     return stemFail("Stem separation failed.");
@@ -872,12 +885,32 @@ bool Player::stemsCached() const {
     StemSet::adoptTmp(impl_->stemCacheFile(m));
     return fileSize(impl_->stemCacheFile(m)) > 0;
 }
+int Player::stemEngine() const { return impl_->stemEngineId.load(); }
+void Player::setStemEngine(int which) {
+    auto& m = *impl_;
+    which = which == 1 ? 1 : 0;
+    if (m.stemEngineId.load() == which) return;
+    m.stemsStopAndJoin();                        // a separation of the other engine is not needed any more
+    m.stemEngineId = which; m.stemSkip = 0;
+    if (!m.isPack) {                             // the parts of the other engine leave the player; they stay on disk
+        if (auto* e = m.engine.load()) { e->setStemsEnabled(false); e->setStemsPcm16({}); }
+        m.stemState = (int)StemState::None; m.stemProg = 0.f;
+        std::lock_guard<std::mutex> l(m.mu); m.stemNamesV.clear(); m.stemErr.clear();
+    }
+}
+bool Player::stemsCachedFor(int which) const {
+    if (state() != PlayerState::Ready) return false;
+    const std::string m = impl_->stemModelPath(which);
+    if (m.empty()) return false;
+    StemSet::adoptTmp(impl_->stemCacheFile(m));
+    return fileSize(impl_->stemCacheFile(m)) > 0;
+}
 bool Player::stemsStart() {
     auto& m = *impl_;
     if (state() != PlayerState::Ready) return false;
     if (m.stemState.load() == (int)StemState::Ready) return true;
     if (m.isPack) return false;                                   // a pack has its tracks already (or none): nothing to separate here
-    if (m.stemModelPath().empty()) { m.stemFail("Stem model not found in " + m.modelDir + " (htdemucs.onnx or htdemucs_fp16weights.onnx)."); return false; }
+    if (m.stemModelPath().empty()) { m.stemFail("Stem model not found in " + m.modelDir + (m.stemEngineId.load() == 1 ? " (spleeter_5stems_fp16.onnx)." : " (htdemucs.onnx or htdemucs_fp16weights.onnx).")); return false; }
     if (m.stemState.load() == (int)StemState::Running) return false;
     m.stemsStopAndJoin();
     m.stemState = (int)StemState::Running; m.stemProg = 0.f;

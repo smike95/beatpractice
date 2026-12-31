@@ -90,6 +90,8 @@ const char* bc_export_error(bc_player* h) { if (!h) return ""; h->err = h->p.exp
 void bc_export_cancel(bc_player* h) { if (h) h->p.exportCancel(); }
 int bc_stems_available(bc_player* h) { return h && h->p.stemsAvailable() ? 1 : 0; }
 int bc_stems_cached(bc_player* h) { return h && h->p.stemsCached() ? 1 : 0; }
+void bc_stems_set_engine(bc_player* h, int engine) { if (h) h->p.setStemEngine(engine); }
+int bc_stems_cached_for(bc_player* h, int engine) { return h && h->p.stemsCachedFor(engine) ? 1 : 0; }
 int bc_stems_start(bc_player* h) { return h && h->p.stemsStart() ? 1 : 0; }
 void bc_stems_cancel(bc_player* h) { if (h) h->p.stemsCancel(); }
 int bc_stems_state(bc_player* h) { return h ? (int)h->p.stemsState() : 0; }

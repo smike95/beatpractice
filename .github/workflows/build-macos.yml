@@ -109,6 +109,27 @@ jobs:
           sh scripts/fetch_stem_model.sh --four
           ls -la models
 
+      # the second separation engine: made from Deezer's official Spleeter weights (MIT), once, then cached
+      - name: Cache the Spleeter model
+        id: spleeter-cache
+        uses: actions/cache@v4
+        with:
+          path: beat-core/models/spleeter_5stems_fp16.onnx
+          key: spleeter-5stems-v1-${{ hashFiles('beat-core/scripts/convert_spleeter.py') }}
+
+      - name: Set up Python for the Spleeter conversion
+        if: steps.spleeter-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Convert the Spleeter model
+        if: steps.spleeter-cache.outputs.cache-hit != 'true'
+        working-directory: beat-core
+        run: |
+          python3 -m pip install --disable-pip-version-check "tensorflow==2.19.0" "onnx==1.17.0"
+          python3 scripts/convert_spleeter.py models
+
       # ---------- 4. Put the core inside the app ----------
       - name: Stage core into the app
         run: |

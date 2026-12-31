@@ -60,6 +60,7 @@ struct Bridge::Impl {
         }
         if (cmd == "core_stems_info") {
             return {{"supported", true}, {"available", p.stemsAvailable()}, {"cached", p.stemsCached()},
+                    {"engines", true}, {"cachedDemucs", p.stemsCachedFor(0)}, {"cachedSpleeter", p.stemsCachedFor(1)},
                     {"error", p.stemsState() == StemState::Error ? p.stemsError() : std::string()},
                     {"names", p.stemsState() == StemState::Ready ? json(p.stemNames()) : json::array()}};
         }
@@ -96,6 +97,7 @@ struct Bridge::Impl {
         if (cmd == "core_set_quiet_bars") { MetronomeSettings s = p.metronomeSettings(); s.quietEnabled = boo("enabled"); s.clickBars = (int)num("clickBars", 2); s.quietBars = (int)num("quietBars", 1); p.setMetronome(s); return nullptr; }
         if (cmd == "core_export_status") return {{"supported", true}, {"state", p.exportState()}, {"progress", p.exportProgress()}, {"error", p.exportState() == 3 ? p.exportError() : std::string()}};
         if (cmd == "core_export_cancel") { p.exportCancel(); return nullptr; }
+        if (cmd == "core_stems_set_engine") { p.setStemEngine((int)num("engine")); return nullptr; }
         if (cmd == "core_stems_start") return p.stemsStart();
         if (cmd == "core_stems_cancel") { p.stemsCancel(); return nullptr; }
         if (cmd == "core_stems_enable") { p.setStemsEnabled(boo("on")); return nullptr; }
