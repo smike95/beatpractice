@@ -3,8 +3,9 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import type { TempoSection } from "../utils/sections";
 
 /**
- * The sections of the song, in the row of the clock and of the bar buttons: as many as fit there; "more" opens all of them
- * in a block below. It gives two children to that (wrapping) row: the strip itself and, when open, the block on a line of its own.
+ * The sections of the song, in a block in the row of the clock and of the bar buttons: as many as fit there. "More" lets the
+ * block flow down into the full width of the card, with all of them. It gives two children to that (wrapping) row: the block
+ * itself and, when open, its lower part on a line of its own; the two are drawn as one shape (.sec-* in index.css).
  */
 export function SectionsStrip(props: {
   sections: TempoSection[]; position: number; lang: "uk" | "en"; onSeek: (sec: number) => void;
@@ -17,6 +18,12 @@ export function SectionsStrip(props: {
   const [fit, setFit] = useState(sections.length);
   const [open, setOpen] = useState(false);
   const [width, setWidth] = useState(0);
+
+  const head = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  // whether the lower part stands right under the block (in a narrow window the bar buttons come between), and whether
+  // there is room at each side for the rounded inner corner
+  const [join, setJoin] = useState({ on: false, left: false, right: false });
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -33,6 +40,18 @@ export function SectionsStrip(props: {
     if (n < widths.length) n = Math.max(1, count(width - 76));   // 76 = the "more" button
     setFit(n);
   }, [width, sections, lang]);
+
+  const expanded = open && fit < sections.length;
+  useLayoutEffect(() => {
+    const h = head.current, b = body.current;
+    const under = !!h && !!b && Math.abs(b.offsetTop - (h.offsetTop + h.offsetHeight) - 12) < 3;   // 12 = the gap of the row
+    const next = {
+      on: under,
+      left: under && h!.offsetLeft - b!.offsetLeft >= 12,
+      right: under && b!.offsetLeft + b!.offsetWidth - (h!.offsetLeft + h!.offsetWidth) >= 12,
+    };
+    setJoin((old) => (old.on === next.on && old.left === next.left && old.right === next.right ? old : next));
+  });
 
   // the section that is playing stays in sight
   const now = sections.findIndex((s) => position >= s.startTime && position < s.endTime);
@@ -51,7 +70,10 @@ export function SectionsStrip(props: {
 
   return (
     <>
-      <div ref={box} id="sections-strip" role="group" aria-label={L("Секції пісні", "Sections of the song")} className="relative flex h-10 min-w-[11rem] flex-1 items-center gap-1.5 overflow-hidden">
+      <div ref={head} id="sections-block" role="group" aria-label={L("Секції пісні", "Sections of the song")}
+        className={`sec-box relative flex h-10 min-w-[14rem] flex-1 items-center gap-2 pl-3 pr-1 ${join.on ? "rounded-t-xl !border-b-0" : "rounded-xl"}`}>
+        <span className="shrink-0 text-xs font-semibold text-ink-3">{L("Секція:", "Section:")}</span>
+        <div ref={box} id="sections-strip" className="relative flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         <div ref={ruler} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex gap-1.5">{sections.map((s, i) => chip(s, i, true))}</div>
         {!open && sections.slice(from, from + fit).map((s, k) => chip(s, from + k))}
         {fit < sections.length && (
@@ -60,9 +82,18 @@ export function SectionsStrip(props: {
             {open ? <>{L("Згорнути", "Less")}<ChevronUp className="icon-sm" /></> : <>{L("Ще", "More")} {sections.length - fit}<ChevronDown className="icon-sm" /></>}
           </button>
         )}
+        </div>
+        {join.on && (
+          <span aria-hidden="true" className="sec-neck">
+            {join.left && <span className="sec-fillet sec-fillet-l" />}
+            {join.right && <span className="sec-fillet sec-fillet-r" />}
+          </span>
+        )}
       </div>
-      {open && fit < sections.length && (
-        <div id="sections-all" className="order-last flex basis-full flex-wrap gap-1.5">{sections.map((s, i) => chip(s, i))}</div>
+      {expanded && (
+        <div ref={body} id="sections-all" className={`sec-box order-last flex basis-full flex-wrap gap-1.5 rounded-xl p-2 ${join.on && !join.left ? "rounded-tl-none" : ""} ${join.on && !join.right ? "rounded-tr-none" : ""}`}>
+          {sections.map((s, i) => chip(s, i))}
+        </div>
       )}
     </>
   );

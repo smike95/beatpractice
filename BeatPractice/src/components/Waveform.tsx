@@ -772,7 +772,7 @@ export function Waveform(props: Props) {
         </div>
 
         {/* between the clock and the bar buttons: the status while loading, then the sections */}
-        {!song && loading ? <div id="sections-block" className="flex h-10 min-w-[11rem] flex-1 items-center overflow-hidden">{loadingStatus}</div>
+        {!song && loading ? <div id="sections-block" className="sec-box flex h-10 min-w-[14rem] flex-1 items-center overflow-hidden rounded-xl pl-3 pr-1">{loadingStatus}</div>
           : sections.length > 0 ? <SectionsStrip key={trackKey ?? ''} sections={sections} position={position} lang={lang} onSeek={onSeek} /> : null}
 
         <div className="ml-auto flex shrink-0 h-10 items-center gap-1.5 bg-canvas border border-line rounded-xl px-1 select-none">

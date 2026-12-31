@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useUsageTracker } from './utils/useUsageTracker';
 import { saveUsage } from './utils/usageStats';
+import { Marquee } from './components/Marquee';
 import { StatsDialog } from './components/StatsDialog';
 import { ChartColumn } from 'lucide-react';
 import { displayName } from './player/usePlayer';
@@ -427,13 +428,13 @@ export default function App() {
   const loadingStatus = listening && activeTrackId ? (
     openJob === undefined ? (
       <div className="flex min-w-0 flex-1 items-center gap-3">
-        <button type="button" id="btn-analyse-track" className={uiBtn.primary} onClick={() => void player.analyseTracks([activeTrackId])}>{lang === 'en' ? 'Analyse' : 'Розпізнати'}</button>
+        <button type="button" id="btn-analyse-track" className={`${uiBtn.primary} !h-8 !min-h-0 shrink-0`} onClick={() => void player.analyseTracks([activeTrackId])}>{lang === 'en' ? 'Analyse' : 'Розпізнати'}</button>
         <span className="line-clamp-2 min-w-0 text-xs leading-4 text-ink-3">{lang === 'en' ? 'Tempo, bars and loops appear after the analysis' : 'Темп, такти й цикли з’являться після розпізнавання'}</span>
       </div>
     ) : openJob < 0 ? (
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="text-xs font-semibold text-accent-text">{lang === 'en' ? 'Waiting in the queue' : 'Чекає в черзі на розпізнавання'}</span>
-        <button type="button" className={uiBtn.secondary} onClick={() => player.cancelAnalysis(activeTrackId)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
+        <button type="button" className={`${uiBtn.secondary} !h-8 !min-h-0`} onClick={() => player.cancelAnalysis(activeTrackId)}>{lang === 'en' ? 'Cancel' : 'Скасувати'}</button>
       </div>
     ) : (
       <AnalysisProgress lang={lang} phase="analysing" label={lang === 'en' ? 'Analysing the rhythm…' : 'Аналіз ритму…'} progress={openJob} />
@@ -545,8 +546,8 @@ export default function App() {
                 </button>
                 <div data-tauri-drag-region className="min-w-0">
                   <div data-tauri-drag-region className="flex items-center gap-1.5 min-w-0">
-                    <h2 id="track-title" className="text-base font-bold text-ink truncate max-w-[24rem]">
-                      {track ? track.displayName : (lang === 'en' ? 'Waiting for an audio track' : 'Очікування завантаження аудіотреку')}
+                    <h2 id="track-title" className="text-base font-bold text-ink min-w-0">
+                      <Marquee text={track ? track.displayName : (lang === 'en' ? 'Waiting for an audio track' : 'Очікування завантаження аудіотреку')} />
                     </h2>
                     {track && (
                       <button

@@ -332,3 +332,28 @@ svg.lucide.icon-sm { width: 16px !important; height: 16px !important; }
 @keyframes bp-wave-fill { 0% { opacity: 0.1; transform: scaleY(0.25); } 18%, 78% { opacity: 0.8; transform: scaleY(1); } 100% { opacity: 0.1; transform: scaleY(0.25); } }
 .bp-wave-fill { transform-origin: center; opacity: 0.1; transform: scaleY(0.25); animation: bp-wave-fill 2.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .bp-wave-fill { animation: none; opacity: 0.45; transform: none; } }
+
+/* ==========================================================================
+   SECTIONS BLOCK: opened, the block in the clock's row and the full-width part under it are one shape
+   ========================================================================== */
+.sec-box {
+  --sec-bg: color-mix(in srgb, rgb(var(--c-canvas)) 60%, rgb(var(--c-surface)));
+  background: var(--sec-bg);
+  border: 1px solid rgb(var(--c-line));
+}
+/* bridges the gap of the row (12px) and covers the top border of the lower part (1px) */
+.sec-neck { position: absolute; top: 100%; left: -1px; right: -1px; height: 13px; z-index: 1; background: var(--sec-bg); border: solid rgb(var(--c-line)); border-width: 0 1px; }
+/* the rounded inner corners where the neck meets the lower part */
+.sec-fillet { position: absolute; bottom: 0; width: 13px; height: 13px; }
+.sec-fillet-l { right: 100%; background: radial-gradient(circle at 0 0, transparent 11.5px, rgb(var(--c-line)) 12px, rgb(var(--c-line)) 13px, var(--sec-bg) 13.5px); }
+.sec-fillet-r { left: 100%; background: radial-gradient(circle at 100% 0, transparent 11.5px, rgb(var(--c-line)) 12px, rgb(var(--c-line)) 13px, var(--sec-bg) 13.5px); }
+
+/* a title that does not fit runs as a line; it waits under the pointer */
+.marquee-run { display: inline-flex; animation: marquee var(--marquee-time) linear infinite; }
+.marquee-run > span { padding-right: 3rem; }
+.marquee:hover .marquee-run { animation-play-state: paused; }
+@keyframes marquee { 0%, 10% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .marquee-run { animation: none; display: block; overflow: hidden; text-overflow: ellipsis; }
+  .marquee-run > span[aria-hidden] { display: none; }
+}

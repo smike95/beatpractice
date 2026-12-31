@@ -16,78 +16,107 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
   const en = lang === "en";
   const L = (uk: string, eng: string) => (en ? eng : uk);
   const [open, setOpen] = useState<TrackField | null>(null);
+  const [all, setAll] = useState(false);
   const [, refresh] = useState(0);
   const u = usage();
-  const tracks = Object.entries(u.tracks);
-  const count = (n: number) => String(Math.round(n));
+  const tracks = Object.entries(u.tracks).map(([path, t]) => ({ ...t, path, name: names[path] ?? t.name }));
+  const sum = (field: TrackField) => tracks.reduce((s, t) => s + t[field], 0);
   const clock = (n: number) => time(n, en);
+  const count = (n: number) => String(Math.round(n));
 
-  const perTrack: { field: TrackField; title: string; show: (n: number) => string }[] = [
-    { field: "listenClick", title: L("Прослуховування з метрономом", "Listening with the metronome"), show: clock },
-    { field: "listenPlain", title: L("Прослуховування без метронома", "Listening without the metronome"), show: clock },
-    { field: "startsCount", title: L("Запуски з відліком", "Starts with a count-in"), show: count },
-    { field: "startsPlain", title: L("Запуски без відліку", "Starts without a count-in"), show: count },
-    { field: "loops", title: L("Повторені цикли", "Loop rounds"), show: count },
-    { field: "analysis", title: L("Час розпізнавання", "Time of analysis"), show: clock },
-    { field: "stems", title: L("Час розділення на партії", "Time of separation"), show: clock },
-  ];
-
+  const withClick = sum("listenClick"), withoutClick = sum("listenPlain"), listened = withClick + withoutClick;
+  const played = tracks.map((t) => ({ ...t, total: t.listenClick + t.listenPlain })).filter((t) => t.total > 0).sort((a, b) => b.total - a.total);
+  const longest = played[0]?.total ?? 1;
   const last = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return { d, sec: u.days[dayKey(d)] ?? 0 }; });
   const top = Math.max(60, ...last.map((x) => x.sec));
+
+  const second: { field: TrackField; title: string }[] = [
+    { field: "loops", title: L("Повтори циклів", "Loop rounds") },
+    { field: "startsCount", title: L("Запуски з відліком", "Starts with count-in") },
+    { field: "startsPlain", title: L("Запуски без відліку", "Starts without count-in") },
+  ];
+  const openRows = open ? tracks.filter((t) => t[open] > 0).sort((a, b) => b[open] - a[open]) : [];
+
   const tile = "rounded-xl border border-line bg-canvas/60 p-3";
   const label = "text-xs font-semibold text-ink-3";
-  const value = "mt-0.5 font-mono text-xl font-black tabular-nums text-ink";
-  const row = streak(u.days);
+  const value = "mt-0.5 block font-mono text-xl font-black tabular-nums text-ink";
 
   return (
-    <Modal id="stats-dialog" width="lg" onClose={onClose} layer="z-[100]">
+    <Modal id="stats-dialog" width="4xl" onClose={onClose} layer="z-[100]">
       <ModalHeader title={L("Моя статистика", "My statistics")} onClose={onClose} closeLabel={L("Закрити", "Close")} />
-      <div className="max-h-[70vh] space-y-2 overflow-y-auto">
-        <div className={tile}>
-          <div className="flex items-baseline justify-between gap-2">
-            <p className={label}>{L("Заняття за 14 днів", "Practice in the last 14 days")}</p>
-            <p className="text-xs text-ink-3">{L("Днів поспіль:", "Days in a row:")} <strong className="font-mono text-ink">{row}</strong> · {L("усього днів:", "days in all:")} <strong className="font-mono text-ink">{Object.values(u.days).filter((s) => s >= 60).length}</strong></p>
-          </div>
-          <div className="mt-2 flex h-20 items-end gap-1" role="img" aria-label={L("Час занять по днях", "Practice time by day")}>
-            {last.map(({ d, sec }) => (
-              <div key={dayKey(d)} title={`${d.toLocaleDateString(en ? "en" : "uk")}: ${time(sec, en)}`} className="flex h-full flex-1 flex-col justify-end gap-0.5 text-center">
-                <div className={`rounded-t ${sec > 0 ? "bg-accent" : "bg-control"}`} style={{ height: `${Math.max(3, (sec / top) * 80)}%` }} />
-                <span className="text-xs leading-none text-ink-4">{d.getDate()}</span>
+      <div className="max-h-[75vh] space-y-3 overflow-y-auto">
+        {/* first: the time of practice */}
+        <section className="rounded-xl border border-accent/40 bg-accent/10 p-4">
+          <div className="flex flex-col gap-4 md:flex-row">
+            <div className="md:w-64 md:shrink-0">
+              <p className={label}>{L("Прослухано", "Listened")}</p>
+              <p data-stat="listen" className="font-mono text-2xl font-black tabular-nums text-ink">{clock(listened)}</p>
+              <dl className="mt-3 space-y-1 text-xs">
+                {([[L("З метрономом", "With metronome"), clock(withClick)],
+                  [L("Без метронома", "Without metronome"), clock(withoutClick)],
+                  [L("Сьогодні заняття", "Practice today"), clock(last[13].sec)],
+                  [L("Днів поспіль", "Days in a row"), count(streak(u.days))],
+                  [L("Днів із заняттями", "Days practised"), count(Object.values(u.days).filter((s) => s >= 60).length)]] as const).map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-3"><dt className="text-ink-3">{k}</dt><dd className="font-mono font-bold text-ink">{v}</dd></div>
+                ))}
+              </dl>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <p className={label}>{L("Заняття за 14 днів (з вільним метрономом)", "Practice in the last 14 days (with the free metronome)")}</p>
+              <div className="mt-2 flex h-36 flex-1 items-end gap-1" role="img" aria-label={L("Час занять по днях", "Practice time by day")}>
+                {last.map(({ d, sec }) => (
+                  <div key={dayKey(d)} title={`${d.toLocaleDateString(en ? "en" : "uk")}: ${clock(sec)}`} className="flex h-full flex-1 flex-col justify-end gap-1 text-center">
+                    <div className={`rounded-t ${sec > 0 ? "bg-accent" : "bg-control"}`} style={{ height: `${Math.max(2, (sec / top) * 85)}%` }} />
+                    <span className="text-xs leading-none text-ink-4">{d.getDate()}</span>
+                  </div>
+                ))}
               </div>
-            ))}
+            </div>
           </div>
-        </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {perTrack.map(({ field, title, show }) => {
-            const rows = tracks.map(([path, t]) => ({ path, name: names[path] ?? t.name, n: t[field] })).filter((r) => r.n > 0).sort((a, b) => b.n - a.n);
-            const total = rows.reduce((s, r) => s + r.n, 0);
-            const isOpen = open === field;
-            return (
-              <div key={field} data-stat={field} className={`${tile} ${isOpen ? "sm:col-span-2" : ""}`}>
-                <p className={label}>{title}</p>
-                <div className="flex items-end justify-between gap-2">
-                  <p className={value}>{show(total)}</p>
-                  {rows.length > 1 && (
-                    <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : field)}
-                      className="h-7 shrink-0 cursor-pointer rounded-lg bg-control px-2.5 text-xs font-semibold text-ink-2 hover:bg-control-hover">
-                      {isOpen ? L("Згорнути", "Less") : L("Детально", "Details")}
-                    </button>
-                  )}
-                </div>
-                {rows.length === 1 && <p className="truncate text-xs text-ink-3">{rows[0].name}</p>}
-                {isOpen && rows.length > 1 && (
-                  <ul className="mt-2 space-y-1 border-t border-line pt-2 text-xs">
-                    {rows.map((r) => <li key={r.path} className="flex justify-between gap-3"><span className="truncate text-ink-2">{r.name}</span><span className="shrink-0 font-mono text-ink">{show(r.n)}</span></li>)}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+          {played.length > 0 && (
+            <div className="mt-4 border-t border-line pt-3">
+              <ul className="space-y-2 text-xs">
+                {played.slice(0, all ? played.length : 5).map((t) => (
+                  <li key={t.path}>
+                    <div className="flex justify-between gap-3"><span className="truncate text-ink-2">{t.name}</span><span className="shrink-0 font-mono text-ink">{clock(t.total)}</span></div>
+                    <div className="mt-1 h-1 rounded-full bg-control"><div className="h-full rounded-full bg-accent" style={{ width: `${(t.total / longest) * 100}%` }} /></div>
+                  </li>
+                ))}
+              </ul>
+              {played.length > 5 && (
+                <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="mt-2 cursor-pointer rounded-lg bg-control px-2.5 py-1 text-xs font-semibold text-ink-2 hover:bg-control-hover">
+                  {all ? L("Згорнути", "Less") : L(`Усі треки (${played.length})`, `All tracks (${played.length})`)}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* second: how the practice went; a press shows the tracks */}
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+          {second.map(({ field, title }) => (
+            <button key={field} type="button" data-stat={field} disabled={!sum(field)} aria-expanded={open === field} onClick={() => setOpen(open === field ? null : field)}
+              className={`${tile} flex cursor-pointer flex-col items-start text-left hover:bg-control disabled:cursor-default disabled:hover:bg-canvas/60 ${open === field ? "!border-accent" : ""}`}>
+              <span className={label}>{title}</span>
+              <span className={value}>{count(sum(field))}</span>
+            </button>
+          ))}
           <div className={tile}><p className={label}>{L("Вільний метроном", "Free metronome")}</p><p className={value}>{clock(u.freeClick)}</p></div>
-          <div className={tile}><p className={label}>{L("Простій (нічого не грає й не рахується)", "Idle (nothing plays or is worked out)")}</p><p className={value}>{clock(u.idle)}</p></div>
         </div>
+        {openRows.length > 0 && (
+          <ul className={`${tile} space-y-1 text-xs`}>
+            {openRows.map((t) => <li key={t.path} className="flex justify-between gap-3"><span className="truncate text-ink-2">{t.name}</span><span className="shrink-0 font-mono text-ink">{count(t[open!])}</span></li>)}
+          </ul>
+        )}
+
+        {/* last: the time of the computer and of pauses */}
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 px-1 text-xs">
+          {([[L("Розпізнавання", "Analysis"), sum("analysis")], [L("Розділення на партії", "Separation"), sum("stems")], [L("На паузі", "Paused"), u.idle]] as const).map(([k, v]) => (
+            <div key={k} className="flex gap-1.5"><dt className="text-ink-4">{k}</dt><dd className="font-mono text-ink-3">{clock(v)}</dd></div>
+          ))}
+        </dl>
         <div className="flex items-center justify-between gap-3 text-xs text-ink-4">
-          <span>{L("Збирається з", "Collected since")} {new Date(u.since).toLocaleDateString(en ? "en" : "uk")}. {L("Зберігається лише на цьому комп’ютері.", "Kept on this computer only.")}</span>
+          <span>{L("Статистика з", "Statistics since")} {new Date(u.since).toLocaleDateString(en ? "en" : "uk")}. {L("Зберігається лише на цьому комп’ютері.", "Kept on this computer only.")}</span>
           <button type="button" onClick={() => refresh((n) => n + 1)} className="shrink-0 cursor-pointer rounded-lg px-2 py-1 font-semibold text-ink-3 hover:bg-control">{L("Оновити", "Refresh")}</button>
         </div>
       </div>

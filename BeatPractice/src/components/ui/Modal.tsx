@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { btn } from "./styles";
 
-const WIDTH = { md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", "2xl": "max-w-2xl" } as const;
+const WIDTH = { md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl", "2xl": "max-w-2xl", "4xl": "max-w-4xl" } as const;
 
 /**
  * The one shell for every dialog: dimmed backdrop, centred card, fade-in, safe-area padding for phones.
