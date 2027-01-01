@@ -28,9 +28,10 @@ export function SettingsDialog(props: {
   onAccent: (a: AccentChoice) => void;
   onLang: (l: Language) => void;
   onClose: () => void;
+  scale?: { value: number; options: number[]; set: (v: number) => void };
   plugins?: { list: Plugin[]; busy: boolean; install: () => void; remove: (id: string) => void };
 }) {
-  const { lang, isDark, themeMode, onTheme, accent, onAccent, onLang, onClose, plugins } = props;
+  const { lang, isDark, themeMode, onTheme, accent, onAccent, onLang, onClose, plugins, scale } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const label = "text-sm font-semibold text-ink";
   const [lookup, setLookup] = useState(loadLookupEnabled);
@@ -108,6 +109,17 @@ export function SettingsDialog(props: {
           </select>
         )}
       </div>
+
+      {scale && (
+        <div className="space-y-2" id="settings-scale">
+          <div className={label}>{L("Масштаб інтерфейсу", "Interface size")}</div>
+          <div className="flex gap-2">
+            {scale.options.map((v) => (
+              <button key={v} type="button" aria-pressed={v === scale.value} onClick={() => scale.set(v)} className={v === scale.value ? btn.cta : btn.secondary}>{Math.round(v * 100)}%</button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {plugins && (
         <div className="space-y-2" id="settings-plugins">

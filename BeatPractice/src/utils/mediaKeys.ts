@@ -19,10 +19,16 @@ export interface MediaKeysOptions {
   onNext: () => void;
   onPrev: () => void;
   onPause: () => void;       // pauses if it plays (does nothing when it is paused already)
+  // macOS shows the silent sound itself (Touch Bar, Now Playing): there it is as long as the track and follows it
+  mirror: boolean;
+  duration: number;          // seconds of the track
+  position: number;
+  speed: number;
+  onSeek: (t: number) => void;
 }
 
-function silentWavUrl(): string {
-  const rate = 8000, n = rate;                       // one second of silence, 8 bit mono
+function silentWavUrl(seconds: number): string {
+  const rate = 8000, n = Math.round(rate * Math.min(3600, Math.max(1, seconds)));   // silence, 8 bit mono
   const b = new Uint8Array(44 + n);
   const dv = new DataView(b.buffer);
   const tag = (o: number, s: string) => { for (let i = 0; i < s.length; i++) b[o + i] = s.charCodeAt(i); };
@@ -60,14 +66,27 @@ export function useMediaKeys(o: MediaKeysOptions): void {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // the length in real time; a changed speed makes a new sound
+  const length = o.mirror && o.duration > 0 ? Math.round((o.duration / o.speed) * 10) / 10 : 1;
+  const shadow = useRef<HTMLAudioElement | null>(null);
+
   // 2) the system: a silent sound + the Media Session
   useEffect(() => {
     if (!o.enabled || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    const url = silentWavUrl();
+    const url = silentWavUrl(length);
     const audio = new Audio(url);
-    audio.loop = true;
+    audio.loop = !ref.current.mirror;
     audio.volume = 0.01;
-    const tryPlay = () => { void audio.play().catch(() => { /* needs a click first: tried again on the next one */ }); };
+    shadow.current = audio;
+    let started = false;                             // the system knows a sound only after it has played once
+    const tryPlay = () => {
+      const c = ref.current;
+      if (c.mirror && started && !c.playing) return;
+      void audio.play().then(() => {
+        started = true;
+        if (ref.current.mirror && !ref.current.playing) audio.pause();
+      }).catch(() => { /* needs a click first: tried again on the next one */ });
+    };
     tryPlay();
     window.addEventListener("pointerdown", tryPlay);
     window.addEventListener("keydown", tryPlay);
@@ -78,14 +97,28 @@ export function useMediaKeys(o: MediaKeysOptions): void {
     set("stop", () => fire("pause", () => ref.current.onPause()));
     set("nexttrack", () => fire("next", () => ref.current.onNext()));
     set("previoustrack", () => fire("prev", () => ref.current.onPrev()));
+    if (ref.current.mirror) {
+      try { ms.setActionHandler("seekto", (d) => { if (d.seekTime != null) ref.current.onSeek(d.seekTime * ref.current.speed); }); } catch { /* not supported */ }
+    }
     return () => {
       window.removeEventListener("pointerdown", tryPlay);
       window.removeEventListener("keydown", tryPlay);
       audio.pause(); audio.src = ""; URL.revokeObjectURL(url);
-      (["play", "pause", "stop", "nexttrack", "previoustrack"] as MediaSessionAction[]).forEach((a) => set(a, null));
+      shadow.current = null;
+      (["play", "pause", "stop", "nexttrack", "previoustrack", "seekto"] as MediaSessionAction[]).forEach((a) => set(a, null));
       ms.metadata = null;
     };
-  }, [o.enabled]);
+  }, [o.enabled, length]);
+
+  // macOS: the shadow plays, stands and jumps with the track
+  useEffect(() => {
+    const a = shadow.current;
+    if (!a || !o.mirror || !o.enabled) return;
+    const at = Math.min(Math.max(0, o.position / o.speed), Math.max(0, length - 0.05));
+    if (Math.abs(a.currentTime - at) > (o.playing ? 1 : 0.2)) a.currentTime = at;
+    if (o.playing && a.paused) void a.play().catch(() => {});
+    else if (!o.playing && !a.paused) a.pause();
+  }, [o.mirror, o.enabled, o.playing, o.position, o.speed, length]);
 
   useEffect(() => {
     if (!o.enabled || typeof navigator === "undefined" || !("mediaSession" in navigator)) return;

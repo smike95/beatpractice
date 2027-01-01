@@ -88,7 +88,7 @@ export function ClickMetronomePanel(props: {
   const setBpm = (v: number) => setOwn((o) => ({ ...o, bpm: clampBpm(v) }));
 
   return (
-    <section id="click-metronome-panel" className="fm-card bg-surface border border-line rounded-2xl p-4 sm:p-5 shadow-sm">
+    <section id="click-metronome-panel" className="fm-card bg-surface border border-line rounded-2xl px-4 sm:px-5 py-2 shadow-sm">
       <div className="fm-grid">
         {/* 1: emblem, name, start / stop */}
         <div className={`${plain} gap-3`}>

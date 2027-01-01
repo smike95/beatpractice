@@ -150,8 +150,8 @@ fn with_core<R>(state: &State<AppState>, f: impl FnOnce(&Core) -> R) -> Result<R
 
 /// Called once at start: tries the folder remembered from the previous run.
 #[tauri::command]
-fn keep_awake(on: bool) {
-    awake::set(on);
+fn keep_awake(on: bool, screen: bool) {
+    awake::set(on, screen);
 }
 
 fn plugins_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {

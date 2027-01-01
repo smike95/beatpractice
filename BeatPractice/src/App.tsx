@@ -15,6 +15,7 @@ import { TrackMetronomeMixer } from './components/TrackMetronomeMixer';
 import { Waveform } from './components/Waveform';
 import { Toasts } from './components/Toast';
 import { setMessageLang } from './utils/messages';
+import { useUiScale, UI_SCALES } from './utils/uiScale';
 import { useKeepAwake } from './utils/keepAwake';
 import { useMediaKeys } from './utils/mediaKeys';
 import { LoopsPanel } from './components/LoopsPanel';
@@ -84,6 +85,7 @@ export default function App() {
       title: cur ? (cur.title || cur.name) : '', artist: cur?.artist ?? '',
       onToggle: () => void player.togglePlay(), onNext: player.playNext, onPrev: player.skipBack,
       onPause: () => { if (isPlaying) void player.togglePlay(); },
+      mirror: isMac, duration: track?.duration ?? 0, position: currentTime, speed, onSeek: player.seek,
     });
   }
   const isLoadingAudio = player.loading;
@@ -191,7 +193,22 @@ export default function App() {
     player.selectTrack(item);
     if (!pinned && !window.matchMedia('(hover: hover)').matches) setPlaylistOpen(false);   // touch: the strip gets out of the way after a choice
   };
-  useEffect(() => { document.documentElement.classList.toggle('mac', isMac); }, []);
+  // in full screen macOS takes the traffic lights away: the room kept for them is given back
+  const [uiScale, setUiScale] = useUiScale();
+  const [macFull, setMacFull] = useState(false);
+  useEffect(() => { document.documentElement.classList.toggle('mac', isMac && !macFull); }, [macFull]);
+  useEffect(() => {
+    if (!isMac) return;
+    let dead = false, off: (() => void) | undefined;
+    void import('@tauri-apps/api/window').then(async ({ getCurrentWindow }) => {
+      const w = getCurrentWindow();
+      const look = () => void w.isFullscreen().then((v) => { if (!dead) setMacFull(v); }).catch(() => {});
+      look();
+      const f = await w.onResized(look);
+      if (dead) f(); else off = f;
+    }).catch(() => {});
+    return () => { dead = true; off?.(); };
+  }, []);
   const [editing, setEditing] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [packing, setPacking] = useState(false);
@@ -304,12 +321,14 @@ export default function App() {
   });
   // while an analysis or a separation runs the computer must not fall asleep (the screen may switch off)
   const working = Object.keys(player.bgProgress).length > 0 || !!player.analysingId || player.stemsState === 1;
-  useEffect(() => { void call('keep_awake', { on: working }).catch(() => {}); }, [working]);
 
   // the statistics of use («Моя статистика»)
   const [statsOpen, setStatsOpen] = useState(false);
   const [freeClick, setFreeClick] = useState(false);
   const used = player.playlist.find((p) => p.id === activeTrackId);
+  // while something sounds the screen stays on as well (asked from the system itself: the web view's wake lock is not enough on macOS)
+  const sounding = isPlaying || freeClick;
+  useEffect(() => { void call('keep_awake', { on: working || sounding, screen: sounding }).catch(() => {}); }, [working, sounding]);
   useUsageTracker({
     path: used?.path ?? null, name: used ? displayName(used) : '',
     playing: isPlaying, countingIn: countInRemaining !== null, withClick: metronomeConfig.enabled && !!player.ready,
@@ -512,10 +531,10 @@ export default function App() {
         </div>
 
         {/* the zone above the top bar: drag the window by it (the bar itself lets the clicks through when it is not stuck). It lies under the bar and the window buttons. */}
-        {(isWindows || isMac) && <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-20" style={{ height: isWindows ? BAR_GAP_WIN : 28 }} />}
+        {(isWindows || (isMac && !macFull)) && <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-20" style={{ height: isWindows ? BAR_GAP_WIN : 28 }} />}
 
         {/* MAIN INTERACTIVE CONTENT */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 py-4 space-y-4 pb-28 md:pb-8" style={isWindows ? { paddingTop: BAR_GAP_WIN + 8 } : isMac ? { paddingTop: 32 } : undefined}>
+        <main className="flex-1 min-w-0 px-4 sm:px-6 py-4 space-y-4 pb-28 md:pb-8" style={isWindows ? { paddingTop: BAR_GAP_WIN + 8 } : isMac && !macFull ? { paddingTop: 32 } : undefined}>
           {/* Master Playback Transport Bar */}
           {/* Track bar: the top of the card with the track; when the page scrolls it stays under the top edge of the window and casts a shadow */}
           {/* before a track is open the main part has only the add-file field and the free metronome */}
@@ -945,6 +964,7 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsDialog
+          scale={isDesktop ? { value: uiScale, options: UI_SCALES, set: setUiScale } : undefined}
           plugins={isDesktop ? { list: player.plugins, busy: player.pluginBusy, install: () => void player.installPlugin(), remove: (id) => void player.removePlugin(id) } : undefined}
           lang={lang}
           isDark={isDark}
