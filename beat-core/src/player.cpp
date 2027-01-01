@@ -467,11 +467,16 @@ struct Player::Impl {
     std::atomic<int> stemEngineId{0};      // 0 = HT-Demucs, 1 = Spleeter
     static constexpr const char* kSpleeterModel = "spleeter_5stems_fp16.onnx";
     std::string stemModelPath() const { return stemModelPath(stemEngineId.load()); }
+    // Desktop: every engine comes from its own plugin folder ("" = not installed). Never set (Android): both lie in modelDir.
+    bool pluginStems = false;
+    std::string stemDir[2];
     std::string stemModelPath(int which) const {
-        if (which == 1) { const std::string p = modelDir + "/" + kSpleeterModel; return fileSize(p) > 0 ? p : std::string(); }
+        const std::string dir = pluginStems ? stemDir[which == 1 ? 1 : 0] : modelDir;
+        if (dir.empty()) return "";
+        if (which == 1) { const std::string p = dir + "/" + kSpleeterModel; return fileSize(p) > 0 ? p : std::string(); }
         int skip = stemSkip.load();
         for (const char* n : {"htdemucs_6s_fp16weights.onnx", "htdemucs_6s.onnx", "htdemucs_fp16weights.onnx", "htdemucs.onnx"}) {
-            std::string p = modelDir + "/" + n;
+            std::string p = dir + "/" + n;
             if (fileSize(p) > 0) { if (skip > 0) { --skip; continue; } return p; }
         }
         return "";
@@ -483,6 +488,15 @@ struct Player::Impl {
         stemCancel = true;
         if (stemWorker.joinable()) stemWorker.join();
         stemCancel = false;
+    }
+    // stops a separation and takes the parts out of the player (they stay on disk); a pack keeps its own tracks
+    void stemsReset() {
+        stemsStopAndJoin();
+        stemSkip = 0;
+        if (isPack) return;
+        if (auto* e = engine.load()) { e->setStemsEnabled(false); e->setStemsPcm16({}); }
+        stemState = (int)StemState::None; stemProg = 0.f;
+        std::lock_guard<std::mutex> l(mu); stemNamesV.clear(); stemErr.clear();
     }
     void stemFail(const std::string& m) { { std::lock_guard<std::mutex> l(mu); stemErr = m; } stemState = (int)StemState::Error; }
 
@@ -890,13 +904,16 @@ void Player::setStemEngine(int which) {
     auto& m = *impl_;
     which = which == 1 ? 1 : 0;
     if (m.stemEngineId.load() == which) return;
-    m.stemsStopAndJoin();                        // a separation of the other engine is not needed any more
-    m.stemEngineId = which; m.stemSkip = 0;
-    if (!m.isPack) {                             // the parts of the other engine leave the player; they stay on disk
-        if (auto* e = m.engine.load()) { e->setStemsEnabled(false); e->setStemsPcm16({}); }
-        m.stemState = (int)StemState::None; m.stemProg = 0.f;
-        std::lock_guard<std::mutex> l(m.mu); m.stemNamesV.clear(); m.stemErr.clear();
-    }
+    m.stemsReset();                              // the parts of the other engine are not needed any more
+    m.stemEngineId = which;
+}
+void Player::setStemDir(int which, const std::string& dir) {
+    auto& m = *impl_;
+    which = which == 1 ? 1 : 0;
+    if (m.stemDir[which] == dir && m.pluginStems) return;
+    if (m.stemEngineId.load() == which) m.stemsReset();
+    m.pluginStems = true;
+    m.stemDir[which] = dir;
 }
 bool Player::stemsCachedFor(int which) const {
     if (state() != PlayerState::Ready) return false;

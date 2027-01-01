@@ -115,6 +115,7 @@ public:
     // Which engine separates: 0 = HT-Demucs, 1 = Spleeter. Each keeps its own result on disk, so switching compares them.
     void setStemEngine(int engine);
     int stemEngine() const;
+    void setStemDir(int engine, const std::string& dir);   // the plugin folder of an engine, "" = not installed
     bool stemsCachedFor(int engine) const;       // the parts of the current song made by that engine are on disk
     bool stemsStart();                           // false if no song is ready, no model, or already running
     void stemsCancel();

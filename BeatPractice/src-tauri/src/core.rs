@@ -123,6 +123,7 @@ pub struct Core {
     stems_cached: Option<unsafe extern "C" fn(P) -> c_int>,
     stems_set_engine: Option<unsafe extern "C" fn(P, c_int)>,
     stems_cached_for: Option<unsafe extern "C" fn(P, c_int) -> c_int>,
+    set_stem_dir: Option<unsafe extern "C" fn(P, c_int, *const c_char)>,
     stems_start: Option<unsafe extern "C" fn(P) -> c_int>,
     stems_cancel: Option<unsafe extern "C" fn(P)>,
     stems_state: Option<unsafe extern "C" fn(P) -> c_int>,
@@ -295,6 +296,7 @@ impl Core {
                 stems_cached: opt_sym!(lib, "bc_stems_cached", unsafe extern "C" fn(P) -> c_int),
                 stems_set_engine: opt_sym!(lib, "bc_stems_set_engine", unsafe extern "C" fn(P, c_int)),
                 stems_cached_for: opt_sym!(lib, "bc_stems_cached_for", unsafe extern "C" fn(P, c_int) -> c_int),
+                set_stem_dir: opt_sym!(lib, "bc_set_stem_dir", unsafe extern "C" fn(P, c_int, *const c_char)),
                 stems_start: opt_sym!(lib, "bc_stems_start", unsafe extern "C" fn(P) -> c_int),
                 stems_cancel: opt_sym!(lib, "bc_stems_cancel", unsafe extern "C" fn(P)),
                 stems_state: opt_sym!(lib, "bc_stems_state", unsafe extern "C" fn(P) -> c_int),
@@ -425,6 +427,9 @@ impl Core {
     pub fn has_stem_engines(&self) -> bool { self.stems_set_engine.is_some() }
     pub fn stems_set_engine(&self, engine: i32) { if let Some(f) = self.stems_set_engine { unsafe { f(self.p, engine) } } }
     pub fn stems_cached_for(&self, engine: i32) -> bool { self.stems_cached_for.map_or(false, |f| unsafe { f(self.p, engine) } != 0) }
+    pub fn set_stem_dir(&self, engine: i32, dir: &str) {
+        if let (Some(f), Ok(c)) = (self.set_stem_dir, CString::new(dir)) { unsafe { f(self.p, engine, c.as_ptr()) } }
+    }
     pub fn stems_start(&self) -> bool { self.stems_start.map_or(false, |f| unsafe { f(self.p) } != 0) }
     pub fn stems_cancel(&self) { if let Some(f) = self.stems_cancel { unsafe { f(self.p) } } }
     /// 0 none, 1 running, 2 ready, 3 error

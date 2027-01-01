@@ -129,6 +129,22 @@ jobs:
           python -m pip install --disable-pip-version-check "tensorflow==2.19.0" "onnx==1.17.0"
           python scripts/convert_spleeter.py models
 
+      # the stem models are not part of the installer: each engine is a plugin of its own
+      - name: Pack the separation plugins
+        shell: bash
+        working-directory: beat-core
+        run: |
+          python scripts/make_plugin.py spleeter models ../plugins
+          python scripts/make_plugin.py demucs models ../plugins
+
+      - name: Upload the plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatPractice-plugins
+          path: plugins/*.bpplugin
+          compression-level: 0
+          if-no-files-found: error
+
       # ---------- 4. Put the core inside the installer ----------
       - name: Stage core into the app
         shell: pwsh
@@ -142,7 +158,7 @@ jobs:
             $p = Join-Path $env:SystemRoot "System32\$f"
             if (Test-Path $p) { Copy-Item $p "$dst\build\" } else { Write-Warning "$f not found" }
           }
-          Copy-Item "beat-core\models\*.onnx" "$dst\models\"
+          Get-ChildItem "beat-core\models\*.onnx" | Where-Object { $_.Name -notmatch "^(htdemucs|spleeter)" } | Copy-Item -Destination "$dst\models\"
           # Time stamp of every file = a number made from its content: the installer (SetOverwrite ifdiff) then rewrites on update
           # only the files whose content changed, and skips the large unchanged ones (the models, the runtime)
           $base = [datetime]::SpecifyKind([datetime]'2020-01-01T00:00:00', 'Utc')

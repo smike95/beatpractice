@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { onFilesOpened, pickAudioFiles, pickFolder } from "../platform";
+import { isDesktop, onFilesOpened, pickAudioFiles, pickFolder } from "../platform";
 import type { Notice, NoticeKind } from "../components/Toast";
-import { BC, Caps, core, InitInfo, Snapshot, SongData, StemsInfo } from "../core";
+import { BC, Caps, core, InitInfo, Plugin, Snapshot, SongData, StemsInfo } from "../core";
 import { AudioTrackInfo, LoopRange, LoopSlot, MetronomeConfig, PlayMode, PlaylistItem, PlaylistTag, StemMix } from "../types";
 import { getOwnerId } from "../utils/license";
 import { groupTracks } from "../utils/trackGroups";
@@ -1423,6 +1423,13 @@ export function usePlayer() {
   useEffect(() => onFilesOpened((paths) => addFilesRef.current(paths)), []);
 
   // ---- stems ---------------------------------------------------------------------------------------------
+  // Desktop: the engines are plugins, and without one nothing about the parts is shown. Android has them built in.
+  const [plugins, setPlugins] = useState<Plugin[]>([]);
+  const [pluginBusy, setPluginBusy] = useState(false);
+  const refreshPlugins = useCallback(async () => {
+    if (isDesktop) await core.pluginsList().then((p) => setPlugins(Array.isArray(p) ? p : [])).catch(() => setPlugins([]));
+  }, []);
+  useEffect(() => { if (init?.loaded) void refreshPlugins(); }, [init?.loaded, refreshPlugins]);
   const stemsState = snap?.stems?.state ?? 0;
   const refreshStemsInfo = useCallback(() => {
     core.stemsInfo().then(setStemsInfo).catch(() => setStemsInfo(null));
@@ -1546,6 +1553,26 @@ export function usePlayer() {
       if (info.cached) { setStemsStartedAt(Date.now()); stemsFresh.current = null; await core.stemsStart(); }
     } catch (e) { notify(errorText(e, "separateFailed"), "error"); }
   }, [notify]);
+  // the engine that was chosen has no plugin: take one that is installed
+  useEffect(() => {
+    if (plugins.length && !plugins.some((p) => p.engine === stemEngine)) void chooseStemEngine(plugins[0].engine);
+    else if (songReady) refreshStemsInfo();
+  }, [plugins, songReady]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const changePlugins = useCallback(async (job: () => Promise<void>) => {
+    setPluginBusy(true);
+    try { await job(); } catch (e) { notify(errorText(e, "pluginFailed"), "error"); }
+    stemsReadyFor.current = null;
+    await refreshPlugins();
+    refreshStemsInfo();
+    setPluginBusy(false);
+  }, [notify, refreshPlugins, refreshStemsInfo]);
+  const installPlugin = useCallback(async () => {
+    const [path] = await pickAudioFiles(["bpplugin"], "BeatPractice", "BeatPractice plugin");
+    if (path) await changePlugins(() => core.pluginInstall(path));
+  }, [changePlugins]);
+  const removePlugin = useCallback((id: string) => changePlugins(() => core.pluginRemove(id)), [changePlugins]);
+
   const cancelStems = useCallback(() => {
     core.stemsCancel().catch(() => {});
   }, []);
@@ -1754,6 +1781,12 @@ export function usePlayer() {
     countIn: ci,
     caps,
     stemsInfo,
+    plugins,
+    pluginBusy,
+    installPlugin,
+    removePlugin,
+    // the parts are part of the interface: with a plugin, on Android, or when the open file (a pack) brought its own
+    stemsShown: !isDesktop || plugins.length > 0 || stemsState === 2,
     stemEngine,
     chooseStemEngine,
     stemsState,

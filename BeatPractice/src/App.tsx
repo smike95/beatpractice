@@ -704,11 +704,11 @@ export default function App() {
                 isMetronomeEnabled={metronomeConfig.enabled}
                 onMetronomeVolumeChange={(vol) => setMetronomeConfig(prev => ({ ...prev, volume: vol }))}
                 onMetronomeToggle={() => setMetronomeConfig(prev => ({ ...prev, enabled: !prev.enabled }))}
-                expanded={mixerOpen}
-                onExpandedToggle={toggleMixer}
+                expanded={mixerOpen && player.stemsShown}
+                onExpandedToggle={player.stemsShown ? toggleMixer : undefined}
                 lang={lang}
               >
-                <StemsPanel player={player} lang={lang} />
+                {player.stemsShown ? <StemsPanel player={player} lang={lang} /> : null}
               </TrackMetronomeMixer>
             </div>
             </>)}
@@ -914,6 +914,7 @@ export default function App() {
 
       {packing && track && (
         <PackDialog
+          canSeparate={player.stemsShown}
           lang={lang}
           displayName={track.displayName}
           title={track.title}
@@ -944,6 +945,7 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsDialog
+          plugins={isDesktop ? { list: player.plugins, busy: player.pluginBusy, install: () => void player.installPlugin(), remove: (id) => void player.removePlugin(id) } : undefined}
           lang={lang}
           isDark={isDark}
           themeMode={themeMode}
@@ -974,6 +976,7 @@ export default function App() {
 
       {libraryExporting && (
         <LibraryExportDialog
+          stems={player.stemsShown}
           lang={lang}
           playlist={player.playlist}
           tags={player.tags}

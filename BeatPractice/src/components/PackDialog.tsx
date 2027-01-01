@@ -25,10 +25,11 @@ export function PackDialog(props: {
   duration: number;       // seconds, for the size estimate
   stemNames: string[];    // empty when the song has not been separated
   loops: LoopSlot[];
+  canSeparate: boolean;   // a separation plugin is installed: then it is said how to get parts
   onClose: () => void;
   onBack?: () => void;   // back to the first step (the choice of what to export)
 }) {
-  const { lang, displayName, title, artist, duration, stemNames, loops, onClose, onBack } = props;
+  const { lang, displayName, title, artist, duration, stemNames, loops, onClose, onBack, canSeparate } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const nm = (n: string) => (NAMES[n] ?? [n, n])[lang === "en" ? 1 : 0];
   const hasStems = stemNames.length > 0;
@@ -146,7 +147,7 @@ export function PackDialog(props: {
             <label className={row}><input type="radio" name="pack-mode" className={chk} checked={mode === "merge"} disabled={running} onChange={() => setMode("merge")} />
               <span className="text-sm">{L("Об’єднати деякі", "Merge some of them")}</span></label>
           )}
-          {!hasStems && <p className="track-edit-label text-xs">{L("Трек ще не розділено на партії: розділіть його в «Мікшері», щоб класти партії в пакет.", "The track is not split into parts yet: split it in the “Mixer” to put parts into the pack.")}</p>}
+          {!hasStems && canSeparate && <p className="track-edit-label text-xs">{L("Трек ще не розділено на партії: розділіть його в «Мікшері», щоб класти партії в пакет.", "The track is not split into parts yet: split it in the “Mixer” to put parts into the pack.")}</p>}
         </div>
 
         {mode === "merge" && (

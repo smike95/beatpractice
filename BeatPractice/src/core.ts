@@ -126,7 +126,13 @@ export interface SongData {
   peaks: number[];
 }
 
+/** A stem separation engine that is installed as a plugin (desktop). */
+export interface Plugin { id: string; engine: number; name: string; version: string; size: number }
+
 export const core = {
+  pluginsList: () => invoke<Plugin[]>("plugins_list"),
+  pluginInstall: (path: string) => invoke<void>("plugin_install", { path }),
+  pluginRemove: (id: string) => invoke<void>("plugin_remove", { id }),
   init: () => invoke<InitInfo>("core_init"),
   load: (dir: string) => invoke<void>("core_load", { dir }),
   openFile: (path: string, listen = false) => invoke<boolean>("core_open_file", { path, listen }),

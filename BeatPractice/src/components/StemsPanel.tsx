@@ -61,7 +61,8 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
 
   const card = "border-t pt-2 space-y-2 border-line";
   // two engines to compare: each keeps its own parts, a tick marks the ones already made for this song
-  const engines = info?.engines && (
+  const installed = (engine: number) => player.plugins.length === 0 || player.plugins.some((p) => p.engine === engine);
+  const engines = info?.engines && (player.plugins.length > 1 || (player.plugins.length === 0 && state !== 2)) && (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-xs text-ink-3">{L("Модель розділення:", "Separation model:")}</span>
       <Segmented id="stem-engine" ariaLabel={L("Модель розділення", "Separation model")} value={player.stemEngine} disabled={state === 1}
@@ -69,7 +70,7 @@ export function StemsPanel({ player, lang }: { player: Player; lang: Lang }) {
         options={[
           { value: 0, label: `HT-Demucs${info.cachedDemucs ? " ✓" : ""}`, title: L("До 6 партій (з гітарою), точніша, повільніша", "Up to 6 parts (with guitar), more accurate, slower") },
           { value: 1, label: `Spleeter${info.cachedSpleeter ? " ✓" : ""}`, title: L("5 партій (без гітари), швидша", "5 parts (no guitar), faster") },
-        ]} />
+        ].filter((o) => installed(o.value))} />
     </div>
   );
   const btn = btnStyle.secondary;

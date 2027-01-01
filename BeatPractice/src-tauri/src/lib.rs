@@ -1,5 +1,6 @@
 mod awake;
 mod core;
+mod plugins;
 
 use core::{Core, BC_ERROR};
 use serde::Serialize;
@@ -153,6 +154,52 @@ fn keep_awake(on: bool) {
     awake::set(on);
 }
 
+fn plugins_root(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("plugins");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Tells the core where the model of every installed plugin is.
+fn apply_plugins(app: &AppHandle, state: &AppState) {
+    let Ok(root) = plugins_root(app) else { return };
+    let dirs = plugins::dirs(&root);
+    if let Some(core) = state.core.lock().unwrap().as_ref() {
+        for (engine, dir, installed) in dirs {
+            core.set_stem_dir(engine, &if installed { plain_path(&dir) } else { String::new() });
+        }
+    }
+}
+
+/// The core lets go of a plugin before its files are replaced or deleted.
+fn release_plugin(state: &AppState, id: &str) {
+    if let Some(core) = state.core.lock().unwrap().as_ref() {
+        core.set_stem_dir(if id == "spleeter" { 1 } else { 0 }, "");
+    }
+}
+
+#[tauri::command]
+fn plugins_list(app: AppHandle) -> Result<Vec<plugins::Plugin>, String> {
+    Ok(plugins::list(&plugins_root(&app)?))
+}
+
+#[tauri::command(async)]
+fn plugin_install(app: AppHandle, state: State<AppState>, path: String) -> Result<(), String> {
+    let file = std::path::Path::new(&path);
+    release_plugin(&state, &plugins::peek(file)?);
+    let result = plugins::install(&plugins_root(&app)?, file);
+    apply_plugins(&app, &state);
+    result
+}
+
+#[tauri::command(async)]
+fn plugin_remove(app: AppHandle, state: State<AppState>, id: String) -> Result<(), String> {
+    release_plugin(&state, &id);
+    let result = plugins::remove(&plugins_root(&app)?, &id);
+    apply_plugins(&app, &state);
+    result
+}
+
 #[tauri::command]
 fn core_init(app: AppHandle, state: State<AppState>) -> InitInfo {
     if state.core.lock().unwrap().is_some() {
@@ -160,7 +207,7 @@ fn core_init(app: AppHandle, state: State<AppState>) -> InitInfo {
     }
     if let Some(dir) = bundled_core(&app) {
         let cache = user_cache_dir(&app);
-        return match load_into(&state, &dir, cache.as_deref()) {
+        return match load_into(&state, &dir, cache.as_deref()).map(|()| apply_plugins(&app, &state)) {
             Ok(()) => InitInfo { loaded: true, dir: Some(dir), error: None },
             Err(e) => InitInfo { loaded: false, dir: Some(dir), error: Some(e) },
         };
@@ -171,7 +218,7 @@ fn core_init(app: AppHandle, state: State<AppState>) -> InitInfo {
         .filter(|s| !s.is_empty());
     match saved {
         None => InitInfo { loaded: false, dir: None, error: None },
-        Some(dir) => match load_into(&state, &dir, None) {
+        Some(dir) => match load_into(&state, &dir, None).map(|()| apply_plugins(&app, &state)) {
             Ok(()) => InitInfo { loaded: true, dir: Some(dir), error: None },
             Err(e) => InitInfo { loaded: false, dir: Some(dir), error: Some(e) },
         },
@@ -181,6 +228,7 @@ fn core_init(app: AppHandle, state: State<AppState>) -> InitInfo {
 #[tauri::command(async)]
 fn core_load(app: AppHandle, state: State<AppState>, dir: String) -> Result<(), String> {
     load_into(&state, &dir, None)?;
+    apply_plugins(&app, &state);
     if let Some(f) = config_file(&app) {
         let _ = std::fs::write(f, &dir);
     }
@@ -705,6 +753,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             core_init,
+            plugins_list,
+            plugin_install,
+            plugin_remove,
             core_load,
             core_open_file,
             reveal_in_folder,

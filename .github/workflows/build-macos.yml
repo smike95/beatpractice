@@ -130,6 +130,22 @@ jobs:
           python3 -m pip install --disable-pip-version-check "tensorflow==2.19.0" "onnx==1.17.0"
           python3 scripts/convert_spleeter.py models
 
+      # the stem models are not part of the installer: each engine is a plugin of its own
+      - name: Pack the separation plugins
+        shell: bash
+        working-directory: beat-core
+        run: |
+          python3 scripts/make_plugin.py spleeter models ../plugins
+          python3 scripts/make_plugin.py demucs models ../plugins
+
+      - name: Upload the plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatPractice-plugins-${{ matrix.arch }}
+          path: plugins/*.bpplugin
+          compression-level: 0
+          if-no-files-found: error
+
       # ---------- 4. Put the core inside the app ----------
       - name: Stage core into the app
         run: |
@@ -143,6 +159,7 @@ jobs:
           codesign --force --sign - "$DST"/build/*.dylib
           otool -l "$DST/build/libbeatcore_c.dylib" | grep -A2 LC_RPATH
           cp beat-core/models/*.onnx "$DST/models/"
+          rm -f "$DST"/models/htdemucs* "$DST"/models/spleeter*
           ls -laR "$DST"
 
       # ---------- 5. App + installer ----------

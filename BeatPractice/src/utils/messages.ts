@@ -25,6 +25,7 @@ const TEXT = {
   packBroken: ["Збірка пошкоджена або створена новішою версією", "The pack is damaged or was made by a newer version"],
   packOnly: ["Ця версія відкриває лише файли .beatpack", "This version opens only .beatpack files"],
   coreMissing: ["Не вдалося завантажити ядро програми. Спробуйте перевстановити програму", "Cannot load the core of the program. Try reinstalling the program"],
+  pluginFailed: ["Не вдалося встановити або видалити плагін. Перевірте файл і вільне місце", "Cannot install or remove the plugin. Check the file and the free disk space"],
   needNewer: ["Ця дія потребує новішої версії програми", "This needs a newer version of the program"],
 } as const;
 export type MessageKey = keyof typeof TEXT;

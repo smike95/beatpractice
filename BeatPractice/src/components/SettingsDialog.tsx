@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Settings } from "lucide-react";
 import { loadLookupEnabled, saveLookupEnabled } from "../utils/trackLookup";
 import type { Language } from "../i18n";
+import type { Plugin } from "../core";
 import type { ThemeMode } from "../types";
 import { Modal, ModalHeader } from "./ui/Modal";
 import { Segmented } from "./ui/Segmented";
@@ -27,8 +28,9 @@ export function SettingsDialog(props: {
   onAccent: (a: AccentChoice) => void;
   onLang: (l: Language) => void;
   onClose: () => void;
+  plugins?: { list: Plugin[]; busy: boolean; install: () => void; remove: (id: string) => void };
 }) {
-  const { lang, isDark, themeMode, onTheme, accent, onAccent, onLang, onClose } = props;
+  const { lang, isDark, themeMode, onTheme, accent, onAccent, onLang, onClose, plugins } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const label = "text-sm font-semibold text-ink";
   const [lookup, setLookup] = useState(loadLookupEnabled);
@@ -106,6 +108,21 @@ export function SettingsDialog(props: {
           </select>
         )}
       </div>
+
+      {plugins && (
+        <div className="space-y-2" id="settings-plugins">
+          <div className={label}>{L("Плагіни", "Plugins")}</div>
+          {plugins.list.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3 text-sm text-ink-2">
+              <span className="min-w-0 truncate">{p.name} <span className="text-xs text-ink-3">{Math.round(p.size / 1e6)} {L("МБ", "MB")}</span></span>
+              <button type="button" className={btn.secondary} disabled={plugins.busy} onClick={() => plugins.remove(p.id)}>{L("Видалити", "Remove")}</button>
+            </div>
+          ))}
+          <button type="button" id="btn-plugin-install" className={btn.secondary} disabled={plugins.busy} onClick={plugins.install}>
+            {plugins.busy ? L("Зачекайте…", "Please wait…") : L("Встановити плагін…", "Install a plugin…")}
+          </button>
+        </div>
+      )}
 
       <div className="flex justify-end"><button className={btn.cta} onClick={onClose}>{L("Готово", "Done")}</button></div>
     </Modal>

@@ -28,8 +28,9 @@ export function LibraryExportDialog(props: {
   onRestore: (item: PlaylistItem) => void;
   onClose: () => void;
   onBack?: () => void;   // back to the first step (the choice of what to export)
+  stems: boolean;        // separation of parts is available (a plugin is installed)
 }) {
-  const { lang, playlist, tags, listForTag, startTag, activeItem, onRestore, onClose, onBack } = props;
+  const { lang, playlist, tags, listForTag, startTag, activeItem, onRestore, onClose, onBack, stems } = props;
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const [scope, setScope] = useState<string>(startTag ?? "all");
   const [stemsMode, setStemsMode] = useState<"none" | "ready" | "picked" | "all">("none");   // the parts in the library: none / only the already separated ones / for the chosen tracks / for every track
@@ -227,7 +228,7 @@ export function LibraryExportDialog(props: {
               </label>
             ))}
           </div>
-          <div className="space-y-2">
+          {stems && <div className="space-y-2">
             <div className="text-sm font-semibold">{L("Партії у збірці", "Parts in the library")}</div>
             <Segmented grid id="lib-stems-mode" ariaLabel={L("Партії у збірці", "Parts in the library")} value={stemsMode} onChange={setStemsMode}
               options={[{ value: "none", label: L("Без розділених партій", "No separated parts") }, { value: "ready", label: L("Тільки готові розділені", "Only the ready ones") }, { value: "picked", label: L("Для обраних", "For chosen") }, { value: "all", label: L("Для всіх", "For all") }]} />
@@ -245,7 +246,7 @@ export function LibraryExportDialog(props: {
                 ))}
               </ul>
             )}
-          </div>
+          </div>}
           <p className="text-xs text-ink-3">{L("Треки без розпізнавання буде розпізнано зараз, це може зайняти час.", "Tracks that have not been analysed are analysed now, which can take a while.")}{stemsMode === "ready" && L(" З партіями файл значно більший.", " The file is much larger with the parts.")}{(stemsMode === "picked" || stemsMode === "all") && L(" З партіями файл значно більший; розділення кожного треку теж триває кілька хвилин.", " The file is much larger with the parts; separating each track also takes a few minutes.")}</p>
           {err && <p className="text-sm text-rose-500" role="alert">{err}</p>}
         </>

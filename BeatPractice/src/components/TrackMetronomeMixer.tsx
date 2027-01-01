@@ -43,6 +43,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
       id="dual-volume-mixer"
       className="border rounded-xl px-3 sm:px-4 py-1.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs select-none bg-canvas/80 border-line/90"
     >
+      {onExpandedToggle && (
       <button
         type="button"
         id="btn-mixer-toggle"
@@ -56,6 +57,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
         <span className="text-xs font-bold text-ink-2">{lang === 'en' ? 'Mixer' : 'Мікшер'}</span>
         <ChevronDown className={`w-4 h-4 transition-transform  text-ink-3${expanded ? 'rotate-180' : ''}`} />
       </button>
+      )}
 
       <div className="flex-1 min-w-[260px] sm:min-w-[500px] grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 items-center">
         {/* Track Volume Channel */}
@@ -119,7 +121,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
         </div>
       </div>
 
-      {expanded && (
+      {expanded && children && (
         <div id="mixer-details" className="basis-full w-full">
           {children}
         </div>

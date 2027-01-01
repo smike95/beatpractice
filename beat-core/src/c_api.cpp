@@ -92,6 +92,7 @@ int bc_stems_available(bc_player* h) { return h && h->p.stemsAvailable() ? 1 : 0
 int bc_stems_cached(bc_player* h) { return h && h->p.stemsCached() ? 1 : 0; }
 void bc_stems_set_engine(bc_player* h, int engine) { if (h) h->p.setStemEngine(engine); }
 int bc_stems_cached_for(bc_player* h, int engine) { return h && h->p.stemsCachedFor(engine) ? 1 : 0; }
+void bc_set_stem_dir(bc_player* h, int engine, const char* dir) { if (h) h->p.setStemDir(engine, dir ? dir : ""); }
 int bc_stems_start(bc_player* h) { return h && h->p.stemsStart() ? 1 : 0; }
 void bc_stems_cancel(bc_player* h) { if (h) h->p.stemsCancel(); }
 int bc_stems_state(bc_player* h) { return h ? (int)h->p.stemsState() : 0; }

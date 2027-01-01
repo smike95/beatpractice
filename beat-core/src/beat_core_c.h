@@ -125,6 +125,8 @@ BC_API int         bc_stems_cached(bc_player*);      /* the parts of this song a
 /* which engine separates: 0 = HT-Demucs, 1 = Spleeter (5 parts); each keeps its own result on disk */
 BC_API void bc_stems_set_engine(bc_player* h, int engine);
 BC_API int bc_stems_cached_for(bc_player* h, int engine);
+// The folder of the plugin that holds the model of an engine (UTF-8), "" = not installed. Once called, modelDir is not searched for stem models.
+BC_API void bc_set_stem_dir(bc_player* h, int engine, const char* dir);
 BC_API int         bc_stems_start(bc_player*);
 BC_API void        bc_stems_cancel(bc_player*);
 BC_API int         bc_stems_state(bc_player*);

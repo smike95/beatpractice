@@ -111,7 +111,7 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
 
         {/* last: the time of the computer and of pauses */}
         <dl className="flex flex-wrap gap-x-6 gap-y-1 px-1 text-xs">
-          {([[L("Розпізнавання", "Analysis"), sum("analysis")], [L("Розділення на партії", "Separation"), sum("stems")], [L("На паузі", "Paused"), u.idle]] as const).map(([k, v]) => (
+          {([[L("Розпізнавання", "Analysis"), sum("analysis")], [L("Розділення на партії", "Separation"), sum("stems")], [L("На паузі", "Paused"), u.idle]] as const).filter(([, v], i) => i !== 1 || v > 0).map(([k, v]) => (
             <div key={k} className="flex gap-1.5"><dt className="text-ink-4">{k}</dt><dd className="font-mono text-ink-3">{clock(v)}</dd></div>
           ))}
         </dl>
