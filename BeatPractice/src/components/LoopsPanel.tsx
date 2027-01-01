@@ -193,7 +193,7 @@ export function LoopsPanel(props: Props) {
                 className={`w-5 h-5 shrink-0 rounded-md border text-xs flex items-center justify-center font-mono ${on ? "" : "bg-control text-ink-2"}`}>{i + 1}</span>
               <NameEditor value={s.name ?? ""} shown={loopLabel(s, i, lang)} label={L("Змінити назву циклу", "Rename the loop")}
                 onCommit={(v) => props.onUpdate(i, { start: s.start, end: s.end, ...(v ? { name: v } : {}) })} />
-              <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{total ? barsText(tb - fb + 1, lang) : ""}</span>
+              <span className="text-xs font-normal text-ink-3 whitespace-nowrap">{total ? <>{barsText(tb - fb + 1, lang)} · <span title={L("Тривалість одного проходу циклу", "Length of one pass of the loop")}>{timeText((s.end - s.start) / (props.speed || 1), ms)}</span></> : ""}</span>
               <div className="ml-auto flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <span className="text-xs font-semibold text-ink-3"><StableLabel align="text-right" active={on ? 1 : 0} labels={[L("Вимкнено", "Off"), L("Грає", "Playing")]} /></span>
                 <Switch
