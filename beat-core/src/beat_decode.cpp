@@ -288,6 +288,36 @@ double tempoPrior(double bpm, const AnalyzerConfig& cfg) {
     return -0.5 * z * z;
 }
 
+// A bar is "heard" when most of its beats are real beats to the network. The quiet bars before the first heard bar and
+// after the last one take the length of that bar, in phase with it.
+void keepMeterInQuietEnds(BeatMap& m, const std::vector<int>& frames, const std::vector<float>& beatLogit, const AnalyzerConfig& cfg) {
+    const int n = (int)frames.size();
+    std::vector<int> starts;
+    for (int i = 0; i < n; ++i) if (m.posInBar[i] == 1) starts.push_back(i);
+    const int nb = (int)starts.size();
+    std::vector<char> heard(nb, 0);
+    for (int k = 0; k < nb; ++k) {
+        const int end = k + 1 < nb ? starts[k + 1] : n;
+        int sure = 0;
+        for (int i = starts[k]; i < end; ++i)
+            if (sigmoid(beatLogit[std::min(frames[i], (int)beatLogit.size() - 1)]) >= cfg.strongBeatThreshold) ++sure;
+        heard[k] = 4 * sure >= 3 * (end - starts[k]);
+    }
+    int first = 0, last = nb - 1;
+    while (first < nb && !heard[first]) ++first;
+    while (last >= 0 && !heard[last]) --last;
+    if (first >= nb || last < first) return;                  // nothing is heard: leave the reading as it is
+
+    if (first > 0) {                                          // count back from the first heard bar
+        const int s = starts[first], len = m.barLength[s];
+        for (int i = 0; i < s; ++i) { m.barLength[i] = len; m.posInBar[i] = len - (s - i - 1) % len; }
+    }
+    if (last < nb - 1) {                                      // and on from the last one
+        const int s = starts[last], len = m.barLength[s];
+        for (int i = starts[last + 1]; i < n; ++i) { m.barLength[i] = len; m.posInBar[i] = (i - s) % len + 1; }
+    }
+}
+
 } // namespace
 
 BeatMap decodeBeatMap(const Activations& a, const AnalyzerConfig& cfg) {
@@ -320,6 +350,10 @@ BeatMap decodeBeatMap(const Activations& a, const AnalyzerConfig& cfg) {
         m.beats.push_back(fr[i] / kFrameRate);
         m.barLength.push_back(st.seq[i].first); m.posInBar.push_back(st.seq[i].second);
     }
+    // Quiet ends (a fade without drums, silence) tell nothing about the bars: what the network "hears" there is noise, and
+    // it can glue beats into bars of 7. There the bars of the nearest heard music are simply counted on.
+    keepMeterInQuietEnds(m, fr, a.beat, cfg);
+
     // metronome range: from the first bar that opens a run of equal strong bars, to the last strong bar
     std::vector<int> starts;
     for (size_t i = 0; i < fr.size(); ++i) if (m.posInBar[i] == 1) starts.push_back((int)i);

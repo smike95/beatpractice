@@ -26,6 +26,27 @@ static int of(const std::map<int, int>& c, int len) { auto it = c.find(len); ret
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "tests/data/meter";
 
+    // quiet ends (a fade without drums, silence): the faint "downbeats" there must not make bars of another length
+    for (int mode = 0; mode < 2; ++mode) {
+        Activations a;
+        const int hop = 25;                                   // 120 BPM: a beat every 25 frames
+        const int lead = 24, body = 64, tail = 28;            // beats: silent start, the song in 4/4, silent end
+        a.beat.assign((lead + body + tail) * hop, -8.f); a.downbeat = a.beat; a.durationSec = a.beat.size() / 50.0;
+        for (int i = 0; i < lead + body + tail; ++i) {
+            const bool music = i >= lead && i < lead + body;
+            const int f = i * hop;
+            a.beat[f] = music ? 4.f : -2.f;
+            const bool down = music ? (i - lead) % 4 == 0 : i % 7 == 0;
+            if (down) a.downbeat[f] = music ? 4.f : 0.5f;
+        }
+        const BeatMap m = decodeBeatMap(a, AnalyzerConfig::forMeterMode(mode));
+        const auto c = barLengths(m);
+        ok(total(c) > 20 && of(c, 4) == total(c), "quiet start and end keep the meter of the song, mode " + std::to_string(mode) + "  (" + show(c) + ")");
+        bool chain = true;
+        for (size_t i = 1; i < m.beats.size(); ++i) if (m.posInBar[i] != m.posInBar[i - 1] % 4 + 1) chain = false;
+        ok(chain, "the count 1-2-3-4 never breaks, mode " + std::to_string(mode));
+    }
+
     // steady 4/4 stays 4/4 in every mode
     for (int mode = 0; mode < 3; ++mode) {
         auto c = barLengths(decode(dir, "A_44_110", mode));
