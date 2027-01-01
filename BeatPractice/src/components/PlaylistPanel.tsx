@@ -305,7 +305,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
                 <div className="marquee-host flex items-center gap-1.5 min-w-0 flex-1">
                   {/* Play or active animated icon */}
                   {item.cover ? (
-                    <img src={item.cover} alt="" className={`w-10 h-10 rounded-md object-cover shrink-0 ${isActive ? 'ring-2 ring-accent' : ''}`} />
+                    <img src={item.cover} alt="" className="w-10 h-10 rounded-md object-cover shrink-0" />
                   ) : (
                   <CoverPlaceholder className="w-10 h-10" active={isActive}>
                     {isActive && isPlaying ? (

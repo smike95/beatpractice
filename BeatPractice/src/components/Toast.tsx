@@ -45,6 +45,9 @@ function Expire({ id, paused, onClose }: { id: number; paused: boolean; onClose:
  * Short messages in the bottom right corner. One is a card; several are a stack with the newest on top, which unfolds into the list.
  * With `actionLabel` a message about a finished track offers one action ("Open").
  */
+// macOS shows notifications in the top right corner, Windows at the bottom
+const onMac = typeof navigator !== "undefined" && /Macintosh/i.test(navigator.userAgent);
+
 export function Toasts(props: ToastProps & { notices: Notice[] }) {
   const { notices, ...rest } = props;
   const [hover, setHover] = useState(false);
@@ -61,7 +64,7 @@ export function Toasts(props: ToastProps & { notices: Notice[] }) {
     : (en ? `+ ${others} more` : `+ ще ${others} ${plural(others, "сповіщення", "сповіщення", "сповіщень")}`);
   const small = "rounded-lg border border-outline px-3 py-1.5 text-xs font-semibold text-ink hover:bg-control cursor-pointer";
   return (
-    <div id="notices" className="fixed bottom-4 right-4 z-[90] flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2"
+    <div id="notices" className={`fixed ${onMac ? "top-4" : "bottom-4"} right-4 z-[90] flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2`}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       {notices.map((x) => <Expire key={x.id} id={x.id} paused={hover || open} onClose={props.onClose} />)}
       {n === 1 && <Card notice={newest} {...rest} />}

@@ -254,6 +254,9 @@ button:disabled, .cursor-not-allowed { cursor: default !important; }
 /* Interface text is not selectable (fields and the about / error texts are) */
 body { -webkit-user-select: none; user-select: none; }
 input, textarea, [contenteditable], .selectable { -webkit-user-select: text; user-select: text; }
+/* the text cursor only where something can be typed: plain text keeps the arrow */
+body { cursor: default; }
+input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="color"], [readonly], :disabled), textarea:not([readonly], :disabled), [contenteditable="true"] { cursor: text; }
 /* Keyboard focus: the system focus ring in the accent colour */
 :focus { outline: none; }
 :focus-visible { outline: 3px solid rgb(var(--accent) / 0.55); outline-offset: 1px; border-radius: 6px; }
