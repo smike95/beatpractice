@@ -1,6 +1,6 @@
 [package]
 name = "beatpractice"
-version = "1.5.99"
+version = "1.5.100"
 description = "BeatPractice"
 edition = "2021"
 

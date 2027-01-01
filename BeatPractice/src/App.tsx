@@ -658,10 +658,10 @@ export default function App() {
                   aria-label={lang === 'en' ? 'When the song ends' : 'Коли пісня закінчиться'}
                   title={
                     player.playMode === 'stop'
-                      ? (lang === 'en' ? 'At the end: stop (click to change)' : 'Після кінця: зупинитись (натисніть, щоб змінити)')
+                      ? (lang === 'en' ? 'At the end\nStop\n(click to change)' : 'Після кінця\nЗупинитись\n(натисніть, щоб змінити)')
                       : player.playMode === 'repeat'
-                        ? (lang === 'en' ? 'At the end: play this song again, with count-in (click to change)' : 'Після кінця: знову цей трек з початку, з відліком (натисніть, щоб змінити)')
-                        : (lang === 'en' ? 'At the end: play the next track (click to change)' : 'Після кінця: наступний трек із плейліста (натисніть, щоб змінити)')
+                        ? (lang === 'en' ? 'At the end\nThis track on repeat\n(click to change)' : 'Після кінця\nЦей трек по колу\n(натисніть, щоб змінити)')
+                        : (lang === 'en' ? 'At the end\nNext track in the playlist\n(click to change)' : 'Після кінця\nНаступний трек із плейліста\n(натисніть, щоб змінити)')
                   }
                   className={`w-11 h-11 lg:w-10 lg:h-10 flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
                     player.playMode === 'stop'
