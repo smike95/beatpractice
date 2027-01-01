@@ -352,8 +352,14 @@ svg.lucide.icon-sm { width: 16px !important; height: 16px !important; }
 .marquee-run { display: inline-flex; animation: marquee var(--marquee-time) linear infinite; }
 .marquee-run > span { padding-right: 3rem; }
 .marquee:hover .marquee-run { animation-play-state: paused; }
+/* on a track card: still until the pointer is on the card */
+.marquee-hover .marquee-run { visibility: hidden; animation: none; }
+:is([id^="playlist-item-"], .marquee-host):hover .marquee-hover .marquee-run { visibility: visible; animation: marquee var(--marquee-time) linear infinite; }
+:is([id^="playlist-item-"], .marquee-host):hover .marquee-hover .marquee-still { visibility: hidden; }
 @keyframes marquee { 0%, 10% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
 @media (prefers-reduced-motion: reduce) {
   .marquee-run { animation: none; display: block; overflow: hidden; text-overflow: ellipsis; }
   .marquee-run > span[aria-hidden] { display: none; }
+  .marquee-hover .marquee-run { display: none; }
+  :is([id^="playlist-item-"], .marquee-host):hover .marquee-hover .marquee-still { visibility: visible; }
 }

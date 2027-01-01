@@ -427,7 +427,7 @@ export default function App() {
   const openJob = activeTrackId && activeTrackId in player.bgProgress ? progress[activeTrackId] : undefined;
   const loadingStatus = listening && activeTrackId ? (
     openJob === undefined ? (
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="-ml-2 flex min-w-0 flex-1 items-center gap-3">
         <button type="button" id="btn-analyse-track" className={`${uiBtn.primary} !h-8 !min-h-0 shrink-0`} onClick={() => void player.analyseTracks([activeTrackId])}>{lang === 'en' ? 'Analyse' : 'Розпізнати'}</button>
         <span className="line-clamp-2 min-w-0 text-xs leading-4 text-ink-3">{lang === 'en' ? 'Tempo, bars and loops appear after the analysis' : 'Темп, такти й цикли з’являться після розпізнавання'}</span>
       </div>

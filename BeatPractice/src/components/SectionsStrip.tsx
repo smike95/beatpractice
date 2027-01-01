@@ -25,6 +25,9 @@ export function SectionsStrip(props: {
   // there is room at each side for the rounded inner corner
   const [join, setJoin] = useState({ on: false, left: false, right: false });
 
+  // a narrow window: the bar buttons do not fit beside the block, so the opened block stays whole, above them
+  const [narrow, setNarrow] = useState(false);
+
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -42,6 +45,12 @@ export function SectionsStrip(props: {
   }, [width, sections, lang]);
 
   const expanded = open && fit < sections.length;
+  useLayoutEffect(() => {
+    const row = head.current?.parentElement;
+    const clock = row?.firstElementChild as HTMLElement | null | undefined, nav = row?.lastElementChild as HTMLElement | null | undefined;
+    // 248 = the least width of the block (14rem = 224) and two gaps of the row
+    if (row && clock && nav) setNarrow(row.clientWidth < clock.offsetWidth + nav.offsetWidth + 248);
+  });
   useLayoutEffect(() => {
     const h = head.current, b = body.current;
     const under = !!h && !!b && Math.abs(b.offsetTop - (h.offsetTop + h.offsetHeight) - 12) < 3;   // 12 = the gap of the row
@@ -71,9 +80,9 @@ export function SectionsStrip(props: {
   return (
     <>
       <div ref={head} id="sections-block" role="group" aria-label={L("Секції пісні", "Sections of the song")}
-        className={`sec-box relative flex h-10 min-w-[14rem] flex-1 items-center gap-2 pl-3 pr-1 ${join.on ? "rounded-t-xl !border-b-0" : "rounded-xl"}`}>
+        className={`sec-box relative flex min-w-[14rem] items-center gap-x-2 pl-3 pr-1 ${expanded && narrow ? "basis-full flex-wrap" : "h-10 flex-1"} ${join.on ? "rounded-t-xl !border-b-0" : "rounded-xl"}`}>
         <span className="shrink-0 text-xs font-semibold text-ink-3">{L("Секція:", "Section:")}</span>
-        <div ref={box} id="sections-strip" className="relative flex h-full min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <div ref={box} id="sections-strip" className="relative flex h-[38px] min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         <div ref={ruler} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex gap-1.5">{sections.map((s, i) => chip(s, i, true))}</div>
         {!open && sections.slice(from, from + fit).map((s, k) => chip(s, from + k))}
         {fit < sections.length && (
@@ -83,6 +92,9 @@ export function SectionsStrip(props: {
           </button>
         )}
         </div>
+        {expanded && narrow && (
+          <div id="sections-all" className="-ml-2 flex basis-full flex-wrap gap-1.5 pb-1">{sections.map((s, i) => chip(s, i))}</div>
+        )}
         {join.on && (
           <span aria-hidden="true" className="sec-neck">
             {join.left && <span className="sec-fillet sec-fillet-l" />}
@@ -90,7 +102,7 @@ export function SectionsStrip(props: {
           </span>
         )}
       </div>
-      {expanded && (
+      {expanded && !narrow && (
         <div ref={body} id="sections-all" className={`sec-box order-last flex basis-full flex-wrap gap-1.5 rounded-xl p-2 ${join.on && !join.left ? "rounded-tl-none" : ""} ${join.on && !join.right ? "rounded-tr-none" : ""}`}>
           {sections.map((s, i) => chip(s, i))}
         </div>

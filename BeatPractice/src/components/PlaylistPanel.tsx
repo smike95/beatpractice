@@ -5,6 +5,7 @@ import { Check, ChevronRight, Pin, PinOff, Plus, Search, Trash2, Music, Tag, X }
 import { CoverPlaceholder } from './CoverPlaceholder';
 import { Language, translations } from '../i18n';
 import { displayName } from '../player/usePlayer';
+import { Marquee } from './Marquee';
 import { Modal } from './ui/Modal';
 import { formatBpmRange } from '../utils/bpm';
 import { groupTracks, isNotAnalysed } from '../utils/trackGroups';
@@ -301,7 +302,7 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
   const menuTrack = menu ? playlist.find((it) => it.id === menu.id) : undefined;
   // the cover and what is known of a track: the same in the list and in the question about deleting it
   const trackBody = (item: PlaylistItem, isActive: boolean) => (
-                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <div className="marquee-host flex items-center gap-1.5 min-w-0 flex-1">
                   {/* Play or active animated icon */}
                   {item.cover ? (
                     <img src={item.cover} alt="" className={`w-10 h-10 rounded-md object-cover shrink-0 ${isActive ? 'ring-2 ring-accent' : ''}`} />
@@ -319,8 +320,8 @@ export const PlaylistPanel: React.FC<PlaylistPanelProps> = ({
 
                   {/* Song Details */}
                   <div className="min-w-0 flex-1">
-                    <p className={`text-xs truncate text-ink ${isActive ? 'font-black' : 'font-bold'}`}>
-                      {displayName(item)}
+                    <p className={`text-xs text-ink ${isActive ? 'font-black' : 'font-bold'}`}>
+                      <Marquee onHover text={displayName(item)} />
                     </p>
                     <div className="flex flex-nowrap items-center gap-1.5 text-xs mt-0.5 font-mono whitespace-nowrap text-ink-3">
                       {bgProgress && item.id in bgProgress ? (
