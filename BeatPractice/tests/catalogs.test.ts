@@ -1,7 +1,8 @@
 import { lookupTrackEx } from "../src/utils/trackLookup";
 
 // MusicBrainz knows nothing; the catalogue answers as they would for a Ukrainian song
-(globalThis as any).localStorage = { getItem: () => null, setItem: () => {} };
+let deezerOn = "1";
+(globalThis as any).localStorage = { getItem: (k: string) => (k === "beatpractice_deezer" ? deezerOn : null), setItem: () => {} };
 (globalThis as any).fetch = async (url: string) => {
   const json = (d: unknown) => new Response(JSON.stringify(d));
   if (url.includes("musicbrainz.org")) return json({ recordings: [] });
@@ -15,6 +16,13 @@ const t = (name: string, ok: boolean, info = "") => { console.log(`${ok ? "PASS"
   const full = await lookupTrackEx("KARNA - Party на Прикарпатті", new AbortController().signal, { maxCovers: 1 });
   t("artist and title from a catalogue", full.result?.title === "Party на Прикарпатті" && /^(Карна|KARNA)$/.test(full.result?.artist ?? ""), JSON.stringify(full.result));
   t("sure, although one answer writes the artist in Cyrillic", !!full.result?.sure);
+  // switched off (the default), Deezer is not asked at all
+  const before = (globalThis as any).fetch, seen: string[] = [];
+  (globalThis as any).fetch = async (url: string) => { seen.push(url); return before(url); };
+  deezerOn = "0";
+  await lookupTrackEx("KARNA - Party на Прикарпатті", new AbortController().signal, { maxCovers: 1 });
+  t("no request to Deezer while it is off", !seen.some((u) => u.includes("deezer")), seen.join(" "));
+  deezerOn = "1"; (globalThis as any).fetch = before;
   const titleOnly = await lookupTrackEx("Party на Прикарпатті", new AbortController().signal, { maxCovers: 1 });
   t("a title alone is offered, not filled in", !!titleOnly.result && !titleOnly.result.sure, JSON.stringify(titleOnly.result));
   // only a compilation in Deezer: the Cover Art Archive is asked for the album's picture first

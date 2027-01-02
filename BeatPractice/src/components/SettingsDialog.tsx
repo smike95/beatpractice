@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Settings } from "lucide-react";
 import { loadLookupEnabled, saveLookupEnabled } from "../utils/trackLookup";
 import type { Language } from "../i18n";
+import { deezerEnabled, saveDeezerEnabled } from "../utils/catalogs";
 import type { Plugin } from "../core";
 import type { ThemeMode } from "../types";
 import { Modal, ModalHeader } from "./ui/Modal";
@@ -35,6 +36,7 @@ export function SettingsDialog(props: {
   const L = (uk: string, en: string) => (lang === "en" ? en : uk);
   const label = "text-sm font-semibold text-ink";
   const [lookup, setLookup] = useState(loadLookupEnabled);
+  const [useDeezer, setUseDeezer] = useState(deezerEnabled);
   const [fontId, setFontId] = useState(loadFontId);
   useEffect(() => { preloadAllFonts(); }, []);                       // so that every name below can be shown in its own typeface
   const chooseFont = (id: string) => { setFontId(id); saveFontId(id); void applyAppFont(id); };
@@ -94,6 +96,10 @@ export function SettingsDialog(props: {
         <label className="flex items-center justify-between gap-3 text-sm text-ink-2 cursor-pointer">
           <span>{L("Розпізнавати виконавця, назву й обкладинку за назвою файлу", "Recognise the artist, title and cover from the file name")}</span>
           <Switch checked={lookup} onChange={(v) => { setLookup(v); saveLookupEnabled(v); }} />
+        </label>
+        <label className="flex items-center justify-between gap-3 text-sm text-ink-2 cursor-pointer">
+          <span>{L("Шукати також у Deezer", "Search Deezer as well")}</span>
+          <Switch id="settings-deezer" disabled={!lookup} checked={useDeezer} onChange={(v) => { setUseDeezer(v); saveDeezerEnabled(v); }} />
         </label>
       </div>
 

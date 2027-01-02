@@ -103,7 +103,7 @@ https://crates.io under the same names.
 Online services (optional, can be switched off in Settings; the cleaned artist and title of a song are sent, never the audio file):
 MusicBrainz web service (musicbrainz.org) — the core data is released into the public domain (CC0) by the MetaBrainz Foundation. Use of the live web service is subject to the MetaBrainz terms; see musicbrainz.org/doc/MusicBrainz_API.
 Deezer API (api.deezer.com), used to find albums and covers — https://developers.deezer.com/termsofuse
-  NOTE (to be settled before commercial sale): those terms allow private, non-commercial use only, unless Deezer agrees in writing.
+  NOTE (to be settled before commercial sale): those terms allow private, non-commercial use only, unless Deezer agrees in writing. The search is off unless switched on in the settings.
 Cover Art Archive (coverartarchive.org) — a service of the Internet Archive and MetaBrainz; each cover image remains the property of its rights holder.
 
 LICENSE TEXTS

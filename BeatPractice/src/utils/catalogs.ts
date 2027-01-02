@@ -50,7 +50,16 @@ export async function webFetch(url: string, init: { signal: AbortSignal }): Prom
   return limitedFetch(url, init);
 }
 
+// Deezer's terms allow non-commercial use only: the search there is off until it is switched on in the settings
+const DEEZER_KEY = "beatpractice_deezer";
+export function deezerEnabled(): boolean {
+  try { return localStorage.getItem(DEEZER_KEY) === "1"; } catch { return false; }
+}
+export function saveDeezerEnabled(on: boolean) {
+  try { localStorage.setItem(DEEZER_KEY, on ? "1" : "0"); } catch { /* no storage */ }
+}
 export async function deezer(term: string, signal: AbortSignal): Promise<CatalogTrack[]> {
+  if (!deezerEnabled()) return [];
   const r = await webFetch(`https://api.deezer.com/search?limit=25&q=${encodeURIComponent(term)}`, { signal });
   if (!r.ok) throw new Error("deezer " + r.status);
   const data: any = await r.json();
@@ -63,6 +72,7 @@ export async function deezer(term: string, signal: AbortSignal): Promise<Catalog
 
 /** What Deezer's search does not tell about an album: whose it is, whether it is a compilation, when it came out. null = no answer. */
 export async function deezerAlbum(id: string, signal: AbortSignal): Promise<{ title: string; artist: string; compilation: boolean; year: number } | null> {
+  if (!deezerEnabled()) return null;
   try {
     const r = await webFetch(`https://api.deezer.com/album/${encodeURIComponent(id)}`, { signal });
     const d: any = r.ok ? await r.json() : null;
