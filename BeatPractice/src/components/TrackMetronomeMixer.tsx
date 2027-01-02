@@ -55,7 +55,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
       >
         <Sliders className="w-6 h-6 text-ink-2" />
         <span className="text-xs font-bold text-ink-2">{lang === 'en' ? 'Mixer' : 'Мікшер'}</span>
-        <ChevronDown className={`w-4 h-4 transition-transform  text-ink-3${expanded ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`w-4 h-4 transition-transform text-ink-3 ${expanded ? 'rotate-180' : ''}`} />
       </button>
       )}
 

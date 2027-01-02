@@ -353,6 +353,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [player.togglePlay, player.jumpBar]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // WKWebView (macOS) leaves the old edges of the card painted when the mixer makes it taller: paint the whole card anew
+  useEffect(() => {
+    if (!isMac) return;
+    const card = document.getElementById('master-transport-bar');
+    if (!card) return;
+    let next = 0;
+    const first = requestAnimationFrame(() => {
+      card.style.opacity = '0.999';                    // for one frame: no layout change, only a repaint
+      next = requestAnimationFrame(() => { card.style.opacity = ''; });
+    });
+    return () => { cancelAnimationFrame(first); cancelAnimationFrame(next); card.style.opacity = ''; };
+  }, [mixerOpen, player.stemsShown, player.stemsState, player.stemEngine]);
+
   // ---- the core folder has not been chosen yet -------------------------------------------------
   if (!player.init) {
     return <div className="min-h-screen bg-canvas text-ink-3 flex items-center justify-center">Завантаження…</div>;
