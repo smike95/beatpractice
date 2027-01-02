@@ -24,6 +24,9 @@ Sound of video files (mp4, m4v, mov) — decoded by the operating system, nothin
   Windows: Media Foundation; macOS: AudioToolbox. The codecs (for example AAC) are those of the operating system and are
   licensed by its vendor. No audio or video codec library is added to this program for that.
 
+JSON for Modern C++ (nlohmann/json 3.11.3) — MIT License
+  Copyright (c) 2013-2023 Niels Lohmann. https://github.com/nlohmann/json
+
 Microsoft Visual C++ Runtime (vcruntime140, msvcp140) — redistributed under the Microsoft Visual Studio
   redistributable terms. https://visualstudio.microsoft.com/license-terms/
 
@@ -53,6 +56,9 @@ Spleeter 5 stems (the second separation engine: drums, bass, vocals, piano, othe
   Paper: Hennequin, Khlif, Voituret, Moussallam, "Spleeter: a fast and efficient music source separation tool with pre-trained
   models", Journal of Open Source Software, 2020. The ONNX file used by BeatPractice is made from Deezer's official 5-stem weights
   (release v1.4.0) by beat-core/scripts/convert_spleeter.py (weights stored as 16-bit floats).
+  NOTE (to be settled before commercial sale): the JOSS paper says that code and pretrained models are under the MIT licence,
+  the README names the code only, and questions about the weights are open (https://github.com/deezer/spleeter/issues/959).
+  The models were trained on Deezer's internal data set.
 
 
 APPLICATION
@@ -89,10 +95,15 @@ libloading (Rust) — ISC License. Copyright (c) Simonas Kazlauskas.
 serde, serde_json (Rust) — MIT License or Apache License 2.0. Copyright (c) Erick Tryzelaar, David Tolnay.
 
 Other Rust and JavaScript packages that are built into the application: see licenses-rust.txt and licenses-npm.txt.
+Some of the Rust packages (cssparser, cssparser-macros, dtoa-short, option-ext, selectors; parts of Tauri) are under the Mozilla
+Public License 2.0 (https://www.mozilla.org/MPL/2.0/). They are used unchanged; their source code is available from
+https://crates.io under the same names.
 
 
 Online services (optional, can be switched off in Settings; the cleaned artist and title of a song are sent, never the audio file):
 MusicBrainz web service (musicbrainz.org) — the core data is released into the public domain (CC0) by the MetaBrainz Foundation. Use of the live web service is subject to the MetaBrainz terms; see musicbrainz.org/doc/MusicBrainz_API.
+Deezer API (api.deezer.com), used to find albums and covers — https://developers.deezer.com/termsofuse
+  NOTE (to be settled before commercial sale): those terms allow private, non-commercial use only, unless Deezer agrees in writing.
 Cover Art Archive (coverartarchive.org) — a service of the Internet Archive and MetaBrainz; each cover image remains the property of its rights holder.
 
 LICENSE TEXTS
