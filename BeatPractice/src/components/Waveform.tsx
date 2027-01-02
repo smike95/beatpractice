@@ -920,7 +920,7 @@ export function Waveform(props: Props) {
           <span className="text-xs text-ink-3 mx-0.5 whitespace-nowrap">{L("Масштаб", "Zoom")} <strong className="font-mono text-ink inline-block w-9 text-left">×{zoom < 10 ? zoom.toFixed(1) : Math.round(zoom)}</strong></span>
           {PRESET_ZOOMS.map((z) => (
             <button
-              key={z} disabled={!view} onClick={() => changeZoom(z)}
+              key={z} disabled={!view} onClick={() => changeZoom(z)} title={`${L("Масштаб", "Zoom")} ×${z}`}
               className={`h-6 min-w-[2.25rem] px-1.5 inline-flex items-center justify-center text-xs font-bold rounded-md border transition-colors cursor-pointer ${
                 Math.abs(zoom - z) < 0.01 ? "bg-control-hover text-ink border-outline" : "bg-control text-ink-2 border-outline hover:bg-control-hover"
               }`}

@@ -187,7 +187,7 @@ export function TrackEditDialog(props: {
             <ModalHeader title={L("Обкладинки до цього треку", "Covers for this track")} onClose={() => setShowGrid(false)} closeLabel={L("Закрити", "Close")} />
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {covers.map((c, i) => (
-                <button key={i} type="button" aria-label={`${L("Обкладинка", "Cover")} ${i + 1}`} aria-pressed={c === cover}
+                <button key={i} type="button" aria-label={`${L("Обкладинка", "Cover")} ${i + 1}`} title={`${L("Обкладинка", "Cover")} ${i + 1}`} aria-pressed={c === cover}
                   onClick={() => { coverTouched.current = true; coverRemoved.current = false; setCover(c); setShowGrid(false); }}
                   className={`relative aspect-square cursor-pointer overflow-hidden rounded-lg border-2 transition ${c === cover ? "border-accent" : "border-transparent hover:border-outline"}`}>
                   <img src={c} alt="" className="h-full w-full object-cover" />

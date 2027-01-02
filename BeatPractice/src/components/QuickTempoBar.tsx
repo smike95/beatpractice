@@ -16,7 +16,7 @@ export function QuickTempoBar(props: {
   canReset: boolean;
   onChange: (bpm: number) => void;
   onReset: () => void;
-  labels: { minus5: string; minus1: string; plus1: string; plus5: string; reset: string };
+  labels: { minus5: string; minus1: string; plus1: string; plus5: string; reset: string; field: string };
   /** no frame of its own: the buttons lie straight on the card (the free metronome) */
   bare?: boolean;
 }) {
@@ -32,7 +32,7 @@ export function QuickTempoBar(props: {
 
       {/* current BPM, typing supported */}
       <div className="col-span-5 row-start-1 h-11 sm:h-9 flex items-center justify-center px-2 bg-surface rounded-lg border border-line transition-colors duration-150 focus-within:border-outline focus-within:ring-1 focus-within:ring-outline/50 sm:col-auto sm:row-auto">
-        <BpmInput value={hasTrack ? (currentBpm ?? 0) : 0} onCommit={onChange} disabled={!hasTrack} />
+        <BpmInput value={hasTrack ? (currentBpm ?? 0) : 0} onCommit={onChange} disabled={!hasTrack} hint={labels.field} />
         <span className="text-xs font-mono text-ink-3 select-none pr-0.5">BPM</span>
       </div>
 

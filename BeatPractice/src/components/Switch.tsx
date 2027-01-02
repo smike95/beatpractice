@@ -15,7 +15,7 @@ export function Switch(props: {
       id={id}
       aria-checked={checked}
       aria-label={label}
-      title={title}
+      title={title ?? label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] disabled:opacity-40 disabled:cursor-default ${checked ? "bg-accent" : "bg-control-active"}`}

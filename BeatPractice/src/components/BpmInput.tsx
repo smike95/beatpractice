@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 /** BPM field that lets you type freely and applies the value on Enter / blur. */
-export function BpmInput({ value, onCommit, disabled }: { value: number; onCommit: (bpm: number) => void; disabled?: boolean }) {
+export function BpmInput({ value, onCommit, disabled, hint }: { value: number; onCommit: (bpm: number) => void; disabled?: boolean; hint: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
     if (draft !== null) {
@@ -22,7 +22,7 @@ export function BpmInput({ value, onCommit, disabled }: { value: number; onCommi
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setDraft(null); (e.target as HTMLInputElement).blur(); } }}
       className="w-9 text-center text-xs font-mono font-bold text-ink bg-transparent focus:outline-none"
-      title="Поточний темп (введіть число і натисніть Enter)"
+      title={hint}
     />
   );
 }

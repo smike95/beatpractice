@@ -63,7 +63,7 @@ export function MetronomeStrip(props: {
     <div ref={box} className="relative">
       <div id="quick-metronome-strip" className="flex h-12 items-center gap-3 rounded-xl border border-line bg-canvas px-3 select-none">
         <MetronomeIcon className={`h-6 w-6 shrink-0 ${enabled ? "text-ink-2" : "text-ink-4"}`} />
-        <Switch id="quick-switch-metronome" checked={enabled} onChange={onToggle} label={enabled ? L("Вимкнути метроном", "Turn the metronome off") : L("Увімкнути метроном", "Turn the metronome on")} />
+        <Switch id="quick-switch-metronome" title={enabled ? L("Вимкнути метроном (M)", "Turn the metronome off (M)") : L("Увімкнути метроном (M)", "Turn the metronome on (M)")} checked={enabled} onChange={onToggle} label={enabled ? L("Вимкнути метроном", "Turn the metronome off") : L("Увімкнути метроном", "Turn the metronome on")} />
         <span className="font-mono text-xs font-bold text-ink-3" title={L("Розмір такту", "Bar size")}>{meter}</span>
         <BeatLamps lang={lang} beatsPerBar={beatsPerBar} activeBeat={activeBeat} />
         <button

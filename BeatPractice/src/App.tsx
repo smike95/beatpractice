@@ -652,7 +652,7 @@ export default function App() {
                       ? 'bg-amber-400 hover:bg-amber-300 active:bg-amber-500 text-[#1d1d1f]'
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white'
                   }`}
-                  title="Відтворення / Пауза (Пробіл)"
+                  title={lang === 'en' ? 'Play / Pause (Space)' : 'Відтворення / Пауза (Пробіл)'}
                 >
                   {isPlaying ? (<><Pause className="w-6 h-6 fill-current" /><span className="text-base">{t('pause')}</span></>) : (<><Play className="w-6 h-6 fill-current" /><span className="text-base">{t('play')}</span></>)}
                 </button>
@@ -701,7 +701,7 @@ export default function App() {
                   canReset={!!track && track.currentBpm !== track.originalBpm}
                   onChange={handleBpmChange}
                   onReset={() => track && handleResetBpm()}
-                  labels={{ minus5: t('decreaseTempo5'), minus1: t('decreaseTempo1'), plus1: t('increaseTempo1'), plus5: t('increaseTempo5'), reset: t('resetOriginalTempo') }}
+                  labels={{ minus5: t('decreaseTempo5'), minus1: t('decreaseTempo1'), plus1: t('increaseTempo1'), plus5: t('increaseTempo5'), reset: t('resetOriginalTempo'), field: lang === 'en' ? 'Current tempo (type a number and press Enter)' : 'Поточний темп (введіть число і натисніть Enter)' }}
                 />
 
                 <MetronomeStrip

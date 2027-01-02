@@ -56,8 +56,8 @@ export function SpinField(props: {
         className={`${widthClass} bg-transparent px-1 text-center font-mono text-sm font-bold tabular-nums text-ink`}
       />
       <div className="grid h-full w-8 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] divide-y divide-outline border-l border-outline">
-        <button type="button" tabIndex={-1} disabled={disabled || value >= max} onClick={() => nudge(1)} aria-label={`${label} +`} className={arrow}><ChevronUp className="block h-4 w-4" /></button>
-        <button type="button" tabIndex={-1} disabled={disabled || value <= min} onClick={() => nudge(-1)} aria-label={`${label} −`} className={arrow}><ChevronDown className="block h-4 w-4" /></button>
+        <button type="button" tabIndex={-1} disabled={disabled || value >= max} onClick={() => nudge(1)} aria-label={`${label} +`} title={`${label} +`} className={arrow}><ChevronUp className="block h-4 w-4" /></button>
+        <button type="button" tabIndex={-1} disabled={disabled || value <= min} onClick={() => nudge(-1)} aria-label={`${label} −`} title={`${label} −`} className={arrow}><ChevronDown className="block h-4 w-4" /></button>
       </div>
     </div>
   );

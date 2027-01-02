@@ -68,10 +68,10 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
             className={`flex items-center gap-1 min-h-11 sm:min-h-0 font-semibold shrink-0 cursor-pointer transition-colors ${
               isTrackMuted ? 'text-rose-500 font-bold' : 'text-ink-2 hover:text-ink'
             }`}
-            title={isTrackMuted ? 'Увімкнути звук треку' : 'Заглушити трек'}
+            title={isTrackMuted ? (lang === 'en' ? 'Unmute the track' : 'Увімкнути звук треку') : (lang === 'en' ? 'Mute the track' : 'Заглушити трек')}
           >
             <Music className="w-6 h-6 mixer-icon text-ink-2" />
-            <span className="mixer-label">Трек</span>
+            <span className="mixer-label">{lang === 'en' ? 'Track' : 'Трек'}</span>
           </button>
 
           <Slider
@@ -81,7 +81,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
             step={0.01}
             value={isTrackMuted ? 0 : trackVolume}
             onChange={onTrackVolumeChange}
-            title={`Гучність треку: ${trackPercent}%`}
+            title={`${lang === 'en' ? 'Track volume' : 'Гучність треку'}: ${trackPercent}%`}
             className="flex-1 min-w-[70px]"
           />
 
@@ -98,7 +98,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
             className={`flex items-center gap-1 min-h-11 sm:min-h-0 font-semibold shrink-0 cursor-pointer transition-colors ${
               isMetronomeEnabled ? 'text-ink-2 hover:text-ink' : 'text-ink-4 hover:text-ink-3'
             }`}
-            title={isMetronomeEnabled ? 'Вимкнути метроном' : 'Увімкнути метроном'}
+            title={isMetronomeEnabled ? (lang === 'en' ? 'Turn the metronome off (M)' : 'Вимкнути метроном (M)') : (lang === 'en' ? 'Turn the metronome on (M)' : 'Увімкнути метроном (M)')}
           >
             <MetronomeIcon className={`w-6 h-6 mixer-icon ${isMetronomeEnabled ? 'text-ink-2' : 'text-ink-4'}`} />
             <span className="mixer-label">{lang === 'en' ? 'Metronome' : 'Метроном'}</span>
@@ -111,7 +111,7 @@ export const TrackMetronomeMixer: React.FC<TrackMetronomeMixerProps> = ({
             step={0.01}
             value={metronomeVolume}
             onChange={onMetronomeVolumeChange}
-            title={`Гучність метронома: ${metronomePercent}%`}
+            title={`${lang === 'en' ? 'Metronome volume' : 'Гучність метронома'}: ${metronomePercent}%`}
             className="flex-1 min-w-[70px]"
           />
 

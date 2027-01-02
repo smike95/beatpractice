@@ -68,6 +68,7 @@ export function SectionsStrip(props: {
 
   const chip = (s: TempoSection, i: number, inRuler = false) => (
     <button key={i} type="button" tabIndex={inRuler ? -1 : undefined} onClick={() => onSeek(s.loopStart)} aria-current={!inRuler && i === now ? "true" : undefined}
+      title={L("Перейти на початок секції", "Go to the start of the section")}
       className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-ink-2 transition-colors ${
         many && i === now ? "bg-accent/20" : "bg-control hover:bg-control-hover"}`}>
       {many && <strong className="font-mono text-sm text-accent-text">{i + 1}</strong>}

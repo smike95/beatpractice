@@ -33,7 +33,7 @@ export function NumberStepper(props: {
   const btn = "w-11 h-11 sm:w-9 sm:h-9 shrink-0 rounded-lg border border-outline hover:bg-control flex items-center justify-center cursor-pointer text-ink-2 transition-colors duration-150 disabled:opacity-40 disabled:cursor-default";
   return (
     <div className="inline-flex items-center gap-1.5">
-      <button type="button" className={btn} disabled={disabled || value <= min} aria-label={`${label} −`} onClick={() => onChange(clamp(round(value - step)))}><Minus className="w-4 h-4" /></button>
+      <button type="button" className={btn} disabled={disabled || value <= min} aria-label={`${label} −`} title={`${label} −`} onClick={() => onChange(clamp(round(value - step)))}><Minus className="w-4 h-4" /></button>
       <input
         id={id}
         type="text"
@@ -50,7 +50,7 @@ export function NumberStepper(props: {
         }}
         className="w-16 h-11 sm:h-9 text-center font-mono text-sm font-bold rounded-lg bg-canvas border border-outline text-ink transition-colors duration-150 focus:border-accent disabled:opacity-40"
       />
-      <button type="button" className={btn} disabled={disabled || value >= max} aria-label={`${label} +`} onClick={() => onChange(clamp(round(value + step)))}><Plus className="w-4 h-4" /></button>
+      <button type="button" className={btn} disabled={disabled || value >= max} aria-label={`${label} +`} title={`${label} +`} onClick={() => onChange(clamp(round(value + step)))}><Plus className="w-4 h-4" /></button>
       {suffix && <span className="text-xs font-semibold text-ink-3">{suffix}</span>}
     </div>
   );

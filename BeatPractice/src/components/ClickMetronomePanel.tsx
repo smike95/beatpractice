@@ -110,6 +110,7 @@ export function ClickMetronomePanel(props: {
               minus5: L("Повільніше на 5", "Slower by 5"), minus1: L("Повільніше на 1", "Slower by 1"),
               plus1: L("Швидше на 1", "Faster by 1"), plus5: L("Швидше на 5", "Faster by 5"),
               reset: L("Темп відкритого треку", "Tempo of the open track"),
+              field: L("Темп метронома (введіть число і натисніть Enter)", "Metronome tempo (type a number and press Enter)"),
             }}
           />
           <div className={plain}>

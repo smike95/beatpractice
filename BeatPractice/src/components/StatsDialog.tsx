@@ -152,7 +152,7 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
         {/* second: how the practice went; a press shows the tracks */}
         <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           {second.map(({ field, title }) => (
-            <button key={field} type="button" data-stat={field} disabled={!sum(field)} aria-expanded={open === field} onClick={() => setOpen(open === field ? null : field)}
+            <button key={field} type="button" data-stat={field} disabled={!sum(field)} aria-expanded={open === field} title={sum(field) ? L("Показати по треках", "Show by tracks") : undefined} onClick={() => setOpen(open === field ? null : field)}
               className={`${tile} flex cursor-pointer flex-col items-start text-left hover:bg-control disabled:cursor-default disabled:hover:bg-canvas/60 ${open === field ? "!border-accent" : ""}`}>
               <span className={label}>{title}</span>
               <span className={value}>{count(sum(field))}</span>
