@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { fromKey, periodBars, PERIODS } from "../utils/statsPeriod";
 import { shareAsImage } from "../utils/shareImage";
 import { Modal, ModalHeader } from "./ui/Modal";
-import { dayKey, streak, usage, type TrackField } from "../utils/usageStats";
+import { dayKey, streak, usage, usageBetween, type TrackField } from "../utils/usageStats";
 
 type Lang = "uk" | "en";
 
@@ -20,14 +20,21 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
   const [open, setOpen] = useState<TrackField | null>(null);
   const [all, setAll] = useState(false);
   const [, refresh] = useState(0);
-  const [period, setPeriod] = useState<number>(14);                    // days; 0 = the chosen dates
+  const [period, setPeriod] = useState<number>(-1);                    // days; 0 = the chosen dates, -1 = all the time
   const [range, setRange] = useState(() => { const d = new Date(); d.setDate(d.getDate() - 29); return { from: dayKey(d), to: dayKey() }; });
   const [shared, setShared] = useState("");
   const picture = useRef<HTMLDivElement>(null);
   // the numbers are alive: the dialog looks again every second
   useEffect(() => { const t = setInterval(() => refresh((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const u = usage();
-  const tracks = Object.entries(u.tracks).map(([path, t]) => ({ ...t, path, name: names[path] ?? t.name }));
+  const ago = (n: number) => { const x = new Date(); x.setDate(x.getDate() - n); return x; };
+  const oldest = Object.keys(u.days).sort()[0] ?? dayKey(new Date(u.since));
+  const ends = period > 0 ? [dayKey(ago(period - 1)), dayKey()] : period < 0 ? [oldest, dayKey()] : [range.from, range.to].sort();
+  const chart = periodBars(u.days, fromKey(ends[0]), fromKey(ends[1]));
+  // "all the time" takes the totals: they also hold what was counted before the days were recorded
+  const shown = period < 0 ? u : usageBetween(u, ends[0], ends[1]);
+  const tracks = Object.entries(shown.tracks).map(([path, t]) => ({ ...t, path, name: names[path] ?? t.name }));
+  const partly = period >= 0 && !!u.dailySince && ends[0] < u.dailySince;
   const sum = (field: TrackField) => tracks.reduce((s, t) => s + t[field], 0);
   const clock = (n: number) => time(n, en);
   const count = (n: number) => String(Math.round(n));
@@ -35,13 +42,11 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
   const withClick = sum("listenClick"), withoutClick = sum("listenPlain"), listened = withClick + withoutClick;
   const played = tracks.map((t) => ({ ...t, total: t.listenClick + t.listenPlain })).filter((t) => t.total > 0).sort((a, b) => b.total - a.total);
   const longest = played[0]?.total ?? 1;
-  const start = new Date(); start.setDate(start.getDate() - (period - 1));
-  const chart = period ? periodBars(u.days, start, new Date()) : periodBars(u.days, fromKey(range.from), fromKey(range.to));
   const top = Math.max(60, ...chart.bars.map((x) => x.sec));
   const locale = en ? "en" : "uk";
   const date = (d: Date) => d.toLocaleDateString(locale);
   const monthName = (d: Date) => { const n = d.toLocaleDateString(locale, { month: "long" }); return n.charAt(0).toUpperCase() + n.slice(1); };
-  const names_ = [L("Тиждень", "Week"), L("2 тижні", "2 weeks"), L("Місяць", "Month"), L("Квартал", "Quarter"), L("Пів року", "Half a year"), L("Рік", "Year")];
+  const names_ = [L("Тиждень", "Week"), L("2 тижні", "2 weeks"), L("Місяць", "Month"), L("Квартал", "Quarter"), L("Пів року", "Half a year"), L("Рік", "Year"), L("Увесь час", "All time")];
   // the months under the bars (the years, when the bars are months): each over the bars it covers
   const groups: { label: string; n: number }[] = [];
   for (const x of chart.bars) {
@@ -76,21 +81,20 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
         <section className="rounded-xl border border-accent/40 bg-accent/10 p-4">
           <div className="flex flex-col gap-4 md:flex-row">
             <div className="md:w-64 md:shrink-0">
-              <p className={label}>{L("Прослухано за весь час", "Listened in all")}</p>
+              <p className={label}>{period < 0 ? L("Прослухано за весь час", "Listened in all") : L("Прослухано за період", "Listened in the period")}</p>
               <p data-stat="listen" className="font-mono text-2xl font-black tabular-nums text-ink">{clock(listened)}</p>
               <dl className="mt-3 space-y-1 text-xs">
                 {([[L("З метрономом", "With metronome"), clock(withClick)],
                   [L("Без метронома", "Without metronome"), clock(withoutClick)],
                   [L("Сьогодні заняття", "Practice today"), clock(u.days[dayKey()] ?? 0)],
-                  [L("Днів поспіль", "Days in a row"), count(streak(u.days))],
-                  [L("Днів із заняттями", "Days practised"), count(Object.values(u.days).filter((s) => s >= 60).length)]] as const).map(([k, v]) => (
+                  [L("Днів поспіль", "Days in a row"), count(streak(u.days))]] as const).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3"><dt className="text-ink-3">{k}</dt><dd className="font-mono font-bold text-ink">{v}</dd></div>
                 ))}
               </dl>
             </div>
             <div className="flex min-w-0 flex-1 flex-col">
               <div className="flex flex-wrap gap-1" role="group" aria-label={L("Період", "Period")} data-noshare>
-                {[...PERIODS, 0].map((p, i) => (
+                {[...PERIODS, -1, 0].map((p, i) => (
                   <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}
                     className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold ${period === p ? "bg-accent text-accent-on" : "bg-control text-ink-2 hover:bg-control-hover"}`}>
                     {p ? names_[i] : L("Період…", "Dates…")}
@@ -154,7 +158,7 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
               <span className={value}>{count(sum(field))}</span>
             </button>
           ))}
-          <div className={tile}><p className={label}>{L("Вільний метроном", "Free metronome")}</p><p className={value}>{clock(u.freeClick)}</p></div>
+          <div className={tile}><p className={label}>{L("Вільний метроном", "Free metronome")}</p><p className={value}>{clock(shown.freeClick)}</p></div>
         </div>
         {openRows.length > 0 && (
           <ul className={`${tile} space-y-1 text-xs`}>
@@ -164,10 +168,11 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
 
         {/* last: the time of the computer and of pauses */}
         <dl className="flex flex-wrap gap-x-6 gap-y-1 px-1 text-xs">
-          {([[L("Розпізнавання", "Analysis"), sum("analysis")], [L("Розділення на партії", "Separation"), sum("stems")], [L("На паузі", "Paused"), u.idle]] as const).filter(([, v], i) => i !== 1 || v > 0).map(([k, v]) => (
+          {([[L("Розпізнавання", "Analysis"), sum("analysis")], [L("Розділення на партії", "Separation"), sum("stems")], [L("На паузі", "Paused"), shown.idle]] as const).filter(([, v], i) => i !== 1 || v > 0).map(([k, v]) => (
             <div key={k} className="flex gap-1.5"><dt className="text-ink-4">{k}</dt><dd className="font-mono text-ink-3">{clock(v)}</dd></div>
           ))}
         </dl>
+        {partly && <p className="text-xs text-ink-3">{L("Треки й лічильники по днях записуються з", "Tracks and counters are recorded by days since")} {date(fromKey(u.dailySince!))}. {L("Раніші є лише в «Увесь час».", "Earlier ones are only in “All time”.")}</p>}
         <p className="text-xs text-ink-4">BeatPractice. {L("Статистика з", "Statistics since")} {date(new Date(u.since))}.</p>
       </div>
       </div>

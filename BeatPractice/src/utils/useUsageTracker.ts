@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { addTrack, dayKey, saveUsage, usage } from "./usageStats";
+import { addOther, addTrack, dayKey, saveUsage, usage } from "./usageStats";
 
 export interface UsageNow {
   path: string | null; name: string;
@@ -22,9 +22,9 @@ export function useUsageTracker(now: UsageNow) {
       if (dt > 90) return;
       const u = usage(), listening = s.playing && !s.countingIn && !!s.path;
       if (listening) addTrack(s.path!, s.name, s.withClick ? "listenClick" : "listenPlain", dt);
-      if (s.freeClick) u.freeClick += dt;
+      if (s.freeClick) addOther("freeClick", dt);
       if (listening || s.freeClick) u.days[dayKey()] = (u.days[dayKey()] ?? 0) + dt;
-      else if (!s.playing && !s.countingIn && !s.working) u.idle += dt;
+      else if (!s.playing && !s.countingIn && !s.working) addOther("idle", dt);
       if (++ticks % 5 === 0) saveUsage();
     }, 1000);
     window.addEventListener("beforeunload", saveUsage);
