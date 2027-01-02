@@ -62,6 +62,7 @@ Activations BeatAnalyzer::computeActivations(const float* mono, size_t numSample
 
     Activations act;
     act.durationSec = (double)numSamples / kSampleRate;
+    findOnsets(act, mono, numSamples, kSampleRate);
     act.beat.assign(T, -1e9f); act.downbeat.assign(T, -1e9f);
 
     // 2) network on overlapping 30 s chunks

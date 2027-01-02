@@ -26,6 +26,26 @@ static int of(const std::map<int, int>& c, int len) { auto it = c.find(len); ret
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "tests/data/meter";
 
+    // beats are pulled onto the attacks in the sound: the network's lateness goes, the tempo stays
+    {
+        Activations a;
+        const int hop = 25, count = 96, sr = 22050;
+        a.beat.assign(count * hop + 50, -8.f); a.downbeat = a.beat; a.durationSec = a.beat.size() / 50.0;
+        std::vector<float> sound((size_t)(a.durationSec * sr), 0.f);
+        for (int i = 0; i < count; ++i) {
+            a.beat[i * hop + 25] = 4.f; if (i % 4 == 0) a.downbeat[i * hop + 25] = 4.f;
+            const size_t from = (size_t)((0.5 * i + 0.5 - 0.022) * sr);          // the hit is 22 ms before the network's beat
+            for (int k = 0; k < sr / 20 && from + k < sound.size(); ++k) sound[from + k] = 0.8f * std::sin(k * 0.3f) * std::exp(-k / 200.f);
+        }
+        const BeatMap plain = decodeBeatMap(a, AnalyzerConfig::forMeterMode(0));
+        findOnsets(a, sound.data(), sound.size(), sr);
+        const BeatMap snapped = decodeBeatMap(a, AnalyzerConfig::forMeterMode(0));
+        auto worst = [](const BeatMap& m) { double w = 0; for (double t : m.beats) if (t > 0.2) w = std::max(w, std::fabs(t - (std::round((t - 0.478) * 2) / 2 + 0.478))); return w * 1000; };
+        ok(worst(plain) > 15, "without the sound the beats stay late (" + std::to_string(worst(plain)) + " ms)");
+        ok(worst(snapped) < 4, "with it they sit on the hits (" + std::to_string(worst(snapped)) + " ms)");
+        ok(std::fabs(snapped.bpm - 120.0) < 0.1, "the tempo is the same (" + std::to_string(snapped.bpm) + ")");
+    }
+
     // quiet ends (a fade without drums, silence): the faint "downbeats" there must not make bars of another length
     for (int mode = 0; mode < 2; ++mode) {
         Activations a;

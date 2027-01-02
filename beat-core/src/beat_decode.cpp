@@ -318,7 +318,72 @@ void keepMeterInQuietEnds(BeatMap& m, const std::vector<int>& frames, const std:
     }
 }
 
+// The network places beats on a 20 ms raster and on average a little late. Each beat is pulled onto the attack that is
+// really in the sound near it. Every beat moves from ITS OWN place by at most 45 ms, so the tempo cannot drift.
+void snapToOnsets(std::vector<double>& beats, const Activations& a) {
+    const int n = (int)beats.size(), no = (int)std::min(a.onsetSec.size(), a.onsetStrength.size());
+    if (n < 8 || no == 0) return;
+    const double W = 0.045, kNone = 1e9;
+    auto best = [&](double t, float minStrength, float* strength) {
+        double d = kNone, score = 0;
+        int i = (int)(std::lower_bound(a.onsetSec.begin(), a.onsetSec.end(), (float)(t - W)) - a.onsetSec.begin());
+        for (; i < no && a.onsetSec[i] <= t + W; ++i) {
+            const double s = a.onsetStrength[i] * (1.0 - std::fabs(a.onsetSec[i] - t) / (2 * W));
+            if (a.onsetStrength[i] >= minStrength && s > score) { score = s; d = a.onsetSec[i] - t; if (strength) *strength = a.onsetStrength[i]; }
+        }
+        return d;
+    };
+    std::vector<float> found;                                  // how strong the attacks on the beats of this song are
+    for (double t : beats) { float s = 0; if (best(t, 0.f, &s) < kNone) found.push_back(s); }
+    if (found.empty()) return;
+    std::nth_element(found.begin(), found.begin() + found.size() / 2, found.end());
+    const float minStrength = 0.25f * found[found.size() / 2];
+    std::vector<double> off(n);
+    for (int i = 0; i < n; ++i) off[i] = best(beats[i], minStrength, nullptr);
+    for (int i = 0; i < n; ++i) {
+        std::vector<double> near;                              // what the neighbours say
+        for (int j = std::max(0, i - 4); j <= std::min(n - 1, i + 4); ++j) if (off[j] < kNone) near.push_back(off[j]);
+        double med = 0;
+        if (near.size() >= 3) { std::nth_element(near.begin(), near.begin() + near.size() / 2, near.end()); med = near[near.size() / 2]; }
+        // an attack far from where the neighbours' are is a flam or a syncopation, not this beat
+        const bool own = off[i] < kNone && (near.size() < 3 || std::fabs(off[i] - med) <= 0.02);
+        beats[i] = std::max(0.0, beats[i] + (own ? off[i] : med));
+    }
+}
+
 } // namespace
+
+// An attack = a steep rise of the loudness (of the sound and of its high part, where drums are sharp). 1 ms steps.
+void findOnsets(Activations& act, const float* mono, size_t n, int sampleRate) {
+    act.onsetSec.clear(); act.onsetStrength.clear();
+    const size_t hop = (size_t)std::max(1, sampleRate / 1000);
+    const int m = (int)(n / hop);
+    if (m < 100) return;
+    const double hopSec = (double)hop / sampleRate;
+    std::vector<double> e(m, 0.0), h(m, 0.0);
+    float prev = 0.f;
+    for (int k = 0; k < m; ++k)
+        for (size_t i = (size_t)k * hop; i < (size_t)(k + 1) * hop; ++i) {
+            const float x = mono[i], d = x - prev; prev = x;
+            e[k] += (double)x * x / hop; h[k] += (double)d * d / hop;
+        }
+    auto amp = [&](int from) {                                 // 3 ms from `from`
+        double a = 0, b = 0;
+        for (int k = from; k < from + 3; ++k) if (k >= 0 && k < m) { a += e[k] / 3; b += h[k] / 3; }
+        return std::sqrt(a) + std::sqrt(b);
+    };
+    std::vector<float> rise(m, 0.f);
+    for (int k = 0; k < m; ++k) rise[k] = (float)std::max(0.0, amp(k) - amp(k - 3));
+    for (int k = 0; k < m; ++k) {
+        if (rise[k] < 0.01f) continue;
+        bool peak = true;
+        for (int j = std::max(0, k - 25); j <= std::min(m - 1, k + 25) && peak; ++j)
+            if (rise[j] > rise[k] || (rise[j] == rise[k] && j < k)) peak = false;
+        if (!peak) continue;
+        act.onsetSec.push_back((float)((k + 1) * hopSec));     // the rise is seen one step before the attack is at k + 1
+        act.onsetStrength.push_back(rise[k]);
+    }
+}
 
 BeatMap decodeBeatMap(const Activations& a, const AnalyzerConfig& cfg) {
     BeatMap m; m.durationSec = a.durationSec;
@@ -354,6 +419,7 @@ BeatMap decodeBeatMap(const Activations& a, const AnalyzerConfig& cfg) {
     // it can glue beats into bars of 7. There the bars of the nearest heard music are simply counted on.
     keepMeterInQuietEnds(m, fr, a.beat, cfg);
 
+    snapToOnsets(m.beats, a);
     // metronome range: from the first bar that opens a run of equal strong bars, to the last strong bar
     std::vector<int> starts;
     for (size_t i = 0; i < fr.size(); ++i) if (m.posInBar[i] == 1) starts.push_back((int)i);
@@ -400,6 +466,10 @@ bool Activations::save(const std::string& path) const {
     int n = (int)beat.size();
     std::fwrite(&durationSec, sizeof durationSec, 1, f); std::fwrite(&n, sizeof n, 1, f);
     std::fwrite(beat.data(), sizeof(float), n, f); std::fwrite(downbeat.data(), sizeof(float), n, f);
+    // added later, after the old content so that older versions still read the file: the attacks
+    const int no = (int)std::min(onsetSec.size(), onsetStrength.size());
+    std::fwrite(&no, sizeof no, 1, f);
+    std::fwrite(onsetSec.data(), sizeof(float), no, f); std::fwrite(onsetStrength.data(), sizeof(float), no, f);
     std::fclose(f); return true;
 }
 bool Activations::load(const std::string& path) {
@@ -408,6 +478,12 @@ bool Activations::load(const std::string& path) {
     bool ok = std::fread(&durationSec, sizeof durationSec, 1, f) == 1 && std::fread(&n, sizeof n, 1, f) == 1 && n > 0 && n < 10000000;
     if (ok) { beat.resize(n); downbeat.resize(n);
         ok = std::fread(beat.data(), sizeof(float), n, f) == (size_t)n && std::fread(downbeat.data(), sizeof(float), n, f) == (size_t)n; }
+    onsetSec.clear(); onsetStrength.clear();
+    int no = 0;
+    if (ok && std::fread(&no, sizeof no, 1, f) == 1 && no > 0 && no < 10000000) {
+        onsetSec.resize(no); onsetStrength.resize(no);
+        if (std::fread(onsetSec.data(), sizeof(float), no, f) != (size_t)no || std::fread(onsetStrength.data(), sizeof(float), no, f) != (size_t)no) { onsetSec.clear(); onsetStrength.clear(); }
+    }
     std::fclose(f); return ok;
 }
 

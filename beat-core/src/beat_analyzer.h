@@ -84,6 +84,7 @@ struct AnalyzerConfig {
 struct Activations {                     // raw network output, 1 value per 20 ms frame (logits)
     std::vector<float> beat, downbeat;
     double durationSec = 0;
+    std::vector<float> onsetSec, onsetStrength;   // attacks in the sound itself (findOnsets); empty in caches of older versions
     bool save(const std::string& path) const;
     bool load(const std::string& path);
 };
@@ -98,6 +99,9 @@ struct BeatMap {
     int playFirstBeat = -1;              // metronome range (inclusive indices); -1 = none
     int playLastBeat = -1;
 };
+
+// Fills act.onsetSec / onsetStrength from the sound (mono, any rate).
+void findOnsets(Activations& act, const float* mono, size_t n, int sampleRate);
 
 // Pure function: no neural network, no I/O. Fast, so settings can be tuned on saved activations.
 BeatMap decodeBeatMap(const Activations& act, const AnalyzerConfig& cfg);

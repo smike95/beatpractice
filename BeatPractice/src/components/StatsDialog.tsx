@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { fromKey, periodBars, PERIODS } from "../utils/statsPeriod";
+import { shareAsImage } from "../utils/shareImage";
 import { Modal, ModalHeader } from "./ui/Modal";
 import { dayKey, streak, usage, type TrackField } from "../utils/usageStats";
 
@@ -18,6 +20,12 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
   const [open, setOpen] = useState<TrackField | null>(null);
   const [all, setAll] = useState(false);
   const [, refresh] = useState(0);
+  const [period, setPeriod] = useState<number>(14);                    // days; 0 = the chosen dates
+  const [range, setRange] = useState(() => { const d = new Date(); d.setDate(d.getDate() - 29); return { from: dayKey(d), to: dayKey() }; });
+  const [shared, setShared] = useState("");
+  const picture = useRef<HTMLDivElement>(null);
+  // the numbers are alive: the dialog looks again every second
+  useEffect(() => { const t = setInterval(() => refresh((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const u = usage();
   const tracks = Object.entries(u.tracks).map(([path, t]) => ({ ...t, path, name: names[path] ?? t.name }));
   const sum = (field: TrackField) => tracks.reduce((s, t) => s + t[field], 0);
@@ -27,8 +35,26 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
   const withClick = sum("listenClick"), withoutClick = sum("listenPlain"), listened = withClick + withoutClick;
   const played = tracks.map((t) => ({ ...t, total: t.listenClick + t.listenPlain })).filter((t) => t.total > 0).sort((a, b) => b.total - a.total);
   const longest = played[0]?.total ?? 1;
-  const last = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 13 + i); return { d, sec: u.days[dayKey(d)] ?? 0 }; });
-  const top = Math.max(60, ...last.map((x) => x.sec));
+  const start = new Date(); start.setDate(start.getDate() - (period - 1));
+  const chart = period ? periodBars(u.days, start, new Date()) : periodBars(u.days, fromKey(range.from), fromKey(range.to));
+  const top = Math.max(60, ...chart.bars.map((x) => x.sec));
+  const locale = en ? "en" : "uk";
+  const date = (d: Date) => d.toLocaleDateString(locale);
+  const monthName = (d: Date) => { const n = d.toLocaleDateString(locale, { month: "long" }); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const names_ = [L("Тиждень", "Week"), L("2 тижні", "2 weeks"), L("Місяць", "Month"), L("Квартал", "Quarter"), L("Пів року", "Half a year"), L("Рік", "Year")];
+  // the months under the bars (the years, when the bars are months): each over the bars it covers
+  const groups: { label: string; n: number }[] = [];
+  for (const x of chart.bars) {
+    const label = chart.unit === "month" ? String(x.from.getFullYear()) : monthName(x.from);
+    if (groups.length && groups[groups.length - 1].label === label) groups[groups.length - 1].n++;
+    else groups.push({ label, n: 1 });
+  }
+  const share = async () => {
+    if (!picture.current) return;
+    const result = await shareAsImage(picture.current, `BeatPractice-${dayKey()}.png`);
+    setShared(result === "copied" ? L("Зображення скопійовано: вставте його в повідомлення", "The picture is copied: paste it into a message")
+      : result === "failed" ? L("Не вдалося створити зображення", "Could not make the picture") : "");
+  };
 
   const second: { field: TrackField; title: string }[] = [
     { field: "loops", title: L("Повтори циклів", "Loop rounds") },
@@ -44,17 +70,18 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
   return (
     <Modal id="stats-dialog" width="4xl" onClose={onClose} layer="z-[100]">
       <ModalHeader title={L("Моя статистика", "My statistics")} onClose={onClose} closeLabel={L("Закрити", "Close")} />
-      <div className="max-h-[75vh] space-y-3 overflow-y-auto">
+      <div className="max-h-[75vh] overflow-y-auto">
+      <div ref={picture} className="space-y-3 p-1">
         {/* first: the time of practice */}
         <section className="rounded-xl border border-accent/40 bg-accent/10 p-4">
           <div className="flex flex-col gap-4 md:flex-row">
             <div className="md:w-64 md:shrink-0">
-              <p className={label}>{L("Прослухано", "Listened")}</p>
+              <p className={label}>{L("Прослухано за весь час", "Listened in all")}</p>
               <p data-stat="listen" className="font-mono text-2xl font-black tabular-nums text-ink">{clock(listened)}</p>
               <dl className="mt-3 space-y-1 text-xs">
                 {([[L("З метрономом", "With metronome"), clock(withClick)],
                   [L("Без метронома", "Without metronome"), clock(withoutClick)],
-                  [L("Сьогодні заняття", "Practice today"), clock(last[13].sec)],
+                  [L("Сьогодні заняття", "Practice today"), clock(u.days[dayKey()] ?? 0)],
                   [L("Днів поспіль", "Days in a row"), count(streak(u.days))],
                   [L("Днів із заняттями", "Days practised"), count(Object.values(u.days).filter((s) => s >= 60).length)]] as const).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3"><dt className="text-ink-3">{k}</dt><dd className="font-mono font-bold text-ink">{v}</dd></div>
@@ -62,13 +89,39 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
               </dl>
             </div>
             <div className="flex min-w-0 flex-1 flex-col">
-              <p className={label}>{L("Заняття за 14 днів (з вільним метрономом)", "Practice in the last 14 days (with the free metronome)")}</p>
-              <div className="mt-2 flex h-36 flex-1 items-end gap-1" role="img" aria-label={L("Час занять по днях", "Practice time by day")}>
-                {last.map(({ d, sec }) => (
-                  <div key={dayKey(d)} title={`${d.toLocaleDateString(en ? "en" : "uk")}: ${clock(sec)}`} className="flex h-full flex-1 flex-col justify-end gap-1 text-center">
-                    <div className={`rounded-t ${sec > 0 ? "bg-accent" : "bg-control"}`} style={{ height: `${Math.max(2, (sec / top) * 85)}%` }} />
-                    <span className="text-xs leading-none text-ink-4">{d.getDate()}</span>
+              <div className="flex flex-wrap gap-1" role="group" aria-label={L("Період", "Period")} data-noshare>
+                {[...PERIODS, 0].map((p, i) => (
+                  <button key={p} type="button" aria-pressed={period === p} onClick={() => setPeriod(p)}
+                    className={`cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold ${period === p ? "bg-accent text-accent-on" : "bg-control text-ink-2 hover:bg-control-hover"}`}>
+                    {p ? names_[i] : L("Період…", "Dates…")}
+                  </button>
+                ))}
+              </div>
+              {period === 0 && (
+                <div className="mt-2 flex items-center gap-2 text-xs text-ink-2" data-noshare>
+                  {(["from", "to"] as const).map((k) => (
+                    <input key={k} type="date" value={range[k]} max={dayKey()} aria-label={k === "from" ? L("Від", "From") : L("До", "To")}
+                      onChange={(e) => { if (e.target.value) setRange({ ...range, [k]: e.target.value }); }}
+                      className="rounded-lg border border-line bg-canvas px-2 py-1 text-ink" />
+                  ))}
+                </div>
+              )}
+              <p className={`${label} mt-2`}>
+                {L("Заняття", "Practice")} {date(chart.bars[0].from)} – {date(chart.bars[chart.bars.length - 1].to)}: <b className="font-mono text-ink">{clock(chart.total)}</b>, {L("днів із заняттями", "days practised")}: <b className="font-mono text-ink">{chart.practised}</b>
+              </p>
+              <div className="mt-2 flex h-32 flex-1 items-end gap-px" role="img" aria-label={L("Час занять по періодах", "Practice time by period")}>
+                {chart.bars.map((x) => (
+                  <div key={dayKey(x.from)} title={`${date(x.from)}${chart.unit === "day" ? "" : ` – ${date(x.to)}`}: ${clock(x.sec)}`} className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1 text-center">
+                    <div className={`rounded-t ${x.sec > 0 ? "bg-accent" : "bg-control"}`} style={{ height: `${Math.max(2, (x.sec / top) * 85)}%` }} />
+                    <span className="h-3 overflow-visible text-[10px] leading-3 text-ink-4">
+                      {chart.unit === "month" ? x.from.toLocaleDateString(locale, { month: "short" }) : chart.bars.length <= 16 || chart.bars.indexOf(x) % 2 === 0 ? x.from.getDate() : ""}
+                    </span>
                   </div>
+                ))}
+              </div>
+              <div className="mt-1 flex gap-px">
+                {groups.map((g, i) => (
+                  <div key={i} style={{ flexGrow: g.n, flexBasis: 0 }} className="min-w-0 overflow-hidden whitespace-nowrap border-t border-line pt-0.5 text-center text-[10px] text-ink-3">{g.n > 1 || groups.length < 4 ? g.label : ""}</div>
                 ))}
               </div>
             </div>
@@ -84,7 +137,7 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
                 ))}
               </ul>
               {played.length > 5 && (
-                <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} className="mt-2 cursor-pointer rounded-lg bg-control px-2.5 py-1 text-xs font-semibold text-ink-2 hover:bg-control-hover">
+                <button type="button" data-noshare aria-expanded={all} onClick={() => setAll((v) => !v)} className="mt-2 cursor-pointer rounded-lg bg-control px-2.5 py-1 text-xs font-semibold text-ink-2 hover:bg-control-hover">
                   {all ? L("Згорнути", "Less") : L(`Усі треки (${played.length})`, `All tracks (${played.length})`)}
                 </button>
               )}
@@ -115,10 +168,12 @@ export function StatsDialog(props: { lang: Lang; names: Record<string, string>; 
             <div key={k} className="flex gap-1.5"><dt className="text-ink-4">{k}</dt><dd className="font-mono text-ink-3">{clock(v)}</dd></div>
           ))}
         </dl>
-        <div className="flex items-center justify-between gap-3 text-xs text-ink-4">
-          <span>{L("Статистика з", "Statistics since")} {new Date(u.since).toLocaleDateString(en ? "en" : "uk")}. {L("Зберігається лише на цьому комп’ютері.", "Kept on this computer only.")}</span>
-          <button type="button" onClick={() => refresh((n) => n + 1)} className="shrink-0 cursor-pointer rounded-lg px-2 py-1 font-semibold text-ink-3 hover:bg-control">{L("Оновити", "Refresh")}</button>
-        </div>
+        <p className="text-xs text-ink-4">BeatPractice. {L("Статистика з", "Statistics since")} {date(new Date(u.since))}.</p>
+      </div>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3 text-xs text-ink-3">
+        <span role="status">{shared || L("Статистика зберігається лише на цьому комп’ютері.", "The statistics are kept on this computer only.")}</span>
+        <button type="button" id="btn-stats-share" onClick={() => void share()} className="shrink-0 cursor-pointer rounded-lg bg-control px-3 py-1.5 font-semibold text-ink-2 hover:bg-control-hover">{L("Поділитись", "Share")}</button>
       </div>
     </Modal>
   );

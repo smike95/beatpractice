@@ -713,6 +713,13 @@ struct Player::Impl {
                 }
             }
             trace.mark(cached ? "cache" : "analysis");
+            if (cached && act.onsetSec.empty() && stereo.empty()) stereo = decodeAudioFile(path, 2, kEngineRate);
+            if (cached && act.onsetSec.empty() && !stereo.empty()) {   // analysed by an older version: find the attacks once
+                std::vector<float> sum(stereo.size() / 2);
+                for (size_t i = 0; i < sum.size(); ++i) sum[i] = 0.5f * (stereo[2 * i] + stereo[2 * i + 1]);
+                findOnsets(act, sum.data(), sum.size(), kEngineRate);
+                act.save(cacheFile);
+            }
             { std::lock_guard<std::mutex> l(mu); lastActs = act; haveActs = true; }
             auto bm = std::make_shared<BeatMap>(decodeBeatMap(act, AnalyzerConfig::forMeterMode(meterMode.load())));
             if (bm->beats.size() < 8) return fail("Could not find a steady beat in this song.");

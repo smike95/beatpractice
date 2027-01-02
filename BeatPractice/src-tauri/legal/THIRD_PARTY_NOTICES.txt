@@ -67,6 +67,8 @@ React and React DOM — MIT License. Copyright (c) Meta Platforms, Inc. and affi
 
 Tailwind CSS — MIT License. Copyright (c) Tailwind Labs, Inc.
 
+html-to-image (the picture of the statistics) — MIT License. Copyright (c) 2017-2025 W.Y. https://github.com/bubkoo/html-to-image
+
 Lucide icons (lucide-react) — ISC License. Copyright (c) for Lucide Contributors.
   Parts derived from Feather — MIT License. Copyright (c) 2013-2023 Cole Bemis.
 
